@@ -8,14 +8,15 @@
  */
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { watch } from 'node:fs'
-import { basename, extname, join, normalize, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path'
+
+import { parse as parseYaml } from 'yaml'
 
 import { detectVaultLayout, EXCLUDED_DIRS } from './config.mjs'
 
 const EXCLUDED = new Set(EXCLUDED_DIRS)
 const WATCH_DEBOUNCE_MS = 400
 const EXCERPT_CHARS = 220
-const LIST_LIMIT = 800
 
 export function httpError(status, message) {
   const error = new Error(message)
@@ -64,60 +65,31 @@ export function resolveVaultFile(vaultRoot, relPath) {
 }
 
 /** Verify the resolved realpath (following symlinks) still stays inside `vaultRoot`. */
-export async function assertRealPathInsideVault(vaultRoot, absPath) {
-  const [realRoot, realTarget] = await Promise.all([
-    realpath(resolve(vaultRoot)),
-    realpath(absPath),
-  ])
-  if (realTarget !== realRoot && !realTarget.startsWith(realRoot + sep)) {
-    throw httpError(403, '符号链接指向知识库外部，已拒绝访问')
+export async function assertRealPathInsideVault(vaultRoot, absPath, { allowMissing = false } = {}) {
+  const realRoot = await realpath(resolve(vaultRoot))
+  let target = resolve(absPath)
+  const root = resolve(vaultRoot)
+  if (target !== root && !target.startsWith(root + sep)) throw httpError(403, '路径超出知识库')
+  for (;;) {
+    try {
+      const actual = await realpath(target)
+      if (actual !== realRoot && !actual.startsWith(realRoot + sep)) throw httpError(403, '符号链接指向知识库外部')
+      return
+    } catch (error) {
+      if (!allowMissing || error.code !== 'ENOENT' || target === root) throw error
+      target = dirname(target)
+    }
   }
 }
 
 /* ------------------------------------------------------------- YAML parsing */
 
-function unquote(value) {
-  const trimmed = value.trim()
-  if (trimmed.length >= 2) {
-    const first = trimmed[0]
-    const last = trimmed[trimmed.length - 1]
-    if ((first === '"' && last === '"') || (first === "'" && last === "'")) return trimmed.slice(1, -1)
-  }
-  return trimmed
-}
-
-/** Lightweight pure-JS frontmatter parser (scalars, inline arrays, block lists). */
+/** Parse YAML frontmatter into plain values. */
 export function parseFrontmatterLines(lines) {
-  const data = {}
-  let listKey = null
-  for (const line of lines) {
-    const item = line.match(/^\s*-\s+(.*)$/)
-    if (item && listKey) {
-      const value = unquote(item[1])
-      if (value) data[listKey].push(value)
-      continue
-    }
-    const pair = line.match(/^([A-Za-z0-9_.\-\u4e00-\u9fa5]+)\s*:\s*(.*)$/)
-    if (!pair) continue
-    const key = pair[1]
-    const value = pair[2].trim()
-    if (!value) {
-      data[key] = []
-      listKey = key
-      continue
-    }
-    listKey = null
-    if (value.startsWith('[') && value.endsWith(']')) {
-      data[key] = value
-        .slice(1, -1)
-        .split(',')
-        .map(unquote)
-        .filter((entry) => entry.length > 0)
-      continue
-    }
-    data[key] = unquote(value)
-  }
-  return data
+  try {
+    const result = parseYaml(lines.join('\n'))
+    return result && typeof result === 'object' && !Array.isArray(result) ? result : {}
+  } catch { return {} }
 }
 
 export function parseDocument(text) {
@@ -349,7 +321,9 @@ async function readBoard(root, boardRelPath) {
   if (!boardRelPath) return { relPath: null, exists: false, updatedAt: null, rows: new Map() }
   const relPath = toPosix(boardRelPath)
   try {
-    const text = await readFile(join(root, boardRelPath), 'utf8')
+    const abs = resolveVaultFile(root, boardRelPath).abs
+    await assertRealPathInsideVault(root, abs)
+    const text = await readFile(abs, 'utf8')
     return parseBoard(text, relPath)
   } catch {
     return { relPath, exists: false, updatedAt: null, rows: new Map() }
@@ -491,6 +465,7 @@ export async function getIndex({ vaultRoot, preset = 'auto', paths = {}, force =
   for (const rel of scanned.files) {
     const abs = join(root, rel)
     try {
+      await assertRealPathInsideVault(root, abs)
       const [text, info] = await Promise.all([readFile(abs, 'utf8'), stat(abs)])
       docs.push(describeDoc(rel, text, info))
     } catch {
@@ -521,22 +496,27 @@ export function invalidate() {
 /* ---------------------------------------------------------------- WikiLinks */
 
 function cleanLinkTarget(target) {
-  return String(target ?? '')
+  return String(target ?? '').replace(/^\[\[/, '').replace(/\]\]$/, '')
     .split('|')[0]
     .split('#')[0]
     .trim()
 }
 
-export function resolveLink(index, target) {
+export function resolveLinkDetails(index, target, sourcePath = '') {
   const clean = cleanLinkTarget(target)
-  if (!clean) return null
-  const withExt = clean.toLowerCase().endsWith('.md') ? clean : `${clean}.md`
-  if (index.byRelPath.has(withExt)) return withExt
-  if (index.byRelPath.has(clean)) return clean
-  const name = basename(withExt)
-  const hit = index.docs.find((doc) => doc.name === name)
-  return hit ? hit.relPath : null
+  if (!clean) return { relPath: null, ambiguous: false, candidates: [] }
+  const ext = clean.toLowerCase().endsWith('.md') ? clean : `${clean}.md`
+  if (clean.startsWith('./') || clean.startsWith('../')) {
+    const candidate = normalize(join(dirname(sourcePath), ext)).split(sep).join('/')
+    return { relPath: index.byRelPath.has(candidate) ? candidate : null, ambiguous: false, candidates: index.byRelPath.has(candidate) ? [candidate] : [] }
+  }
+  if (ext.includes('/') && index.byRelPath.has(ext)) return { relPath: ext, ambiguous: false, candidates: [ext] }
+  const candidates = index.docs.filter(doc => doc.name === basename(ext)).map(doc => doc.relPath)
+  const same = candidates.filter(path => dirname(path) === dirname(sourcePath))
+  if (same.length === 1) return { relPath: same[0], ambiguous: false, candidates }
+  return { relPath: candidates.length === 1 ? candidates[0] : null, ambiguous: candidates.length > 1, candidates }
 }
+export function resolveLink(index, target, sourcePath = '') { return resolveLinkDetails(index, target, sourcePath).relPath }
 
 /* ------------------------------------------------------------------ Public API */
 
@@ -652,7 +632,8 @@ export async function listDocs({ vaultRoot, preset, paths, section, platform, au
 
   return {
     total: docs.length,
-    items: sorted.slice(0, LIST_LIMIT).map(toListItem),
+    items: sorted.map(toListItem),
+    truncated: false,
   }
 }
 
@@ -671,14 +652,14 @@ export async function readDoc({ vaultRoot, preset, paths, relPath } = {}) {
   const [info, index] = await Promise.all([stat(abs), getIndex({ vaultRoot, preset, paths })])
   const doc = withBoard(describeDoc(rel, text, info), index.board)
   const parsed = parseDocument(text)
-  const resolvedLinks = doc.links.map((link) => ({ ...link, relPath: resolveLink(index, link.target) }))
-  const wikiTargets = doc.wikiTargets.map((target) => ({ target, relPath: resolveLink(index, target) }))
+  const resolvedLinks = doc.links.map((link) => ({ ...link, ...resolveLinkDetails(index, link.target, rel) }))
+  const wikiTargets = doc.wikiTargets.map((target) => ({ target, ...resolveLinkDetails(index, target, rel) }))
   const backlinks = index.docs
     .filter((other) => other.relPath !== rel)
     .filter(
       (other) =>
-        other.links.some((link) => resolveLink(index, link.target) === rel) ||
-        other.wikiTargets.some((target) => resolveLink(index, target) === rel),
+        other.links.some((link) => resolveLink(index, link.target, other.relPath) === rel) ||
+        other.wikiTargets.some((target) => resolveLink(index, target, other.relPath) === rel),
     )
     .map((other) => ({ relPath: other.relPath, title: other.title, section: other.section }))
 

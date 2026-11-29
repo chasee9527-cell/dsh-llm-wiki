@@ -32,6 +32,7 @@ function useResource<T>(
   nonce: number,
 ): { state: ResourceState<T>; busy: boolean; reload: () => void } {
   const [state, setState] = React.useState<ResourceState<T>>({ status: 'loading' })
+  const [loadedKey, setLoadedKey] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [localNonce, setLocalNonce] = React.useState(0)
 
@@ -47,7 +48,7 @@ function useResource<T>(
     loadRef
       .current(controller.signal)
       .then((data) => {
-        if (alive) setState({ status: 'ready', data })
+        if (alive) { setLoadedKey(key); setState({ status: 'ready', data }) }
       })
       .catch((error: unknown) => {
         if (!alive || controller.signal.aborted) return
@@ -65,7 +66,7 @@ function useResource<T>(
 
   const reload = React.useCallback(() => setLocalNonce((value) => value + 1), [])
 
-  return { state, busy, reload }
+  return { state: loadedKey !== key && state.status === 'ready' ? { status: 'loading' as const } : state, busy: busy || loadedKey !== key, reload }
 }
 
 export function useDebounced<T>(value: T, delay = 220): T {

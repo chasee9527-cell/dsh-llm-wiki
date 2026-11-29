@@ -6,7 +6,7 @@
       config:
         # Absolute path to your local Markdown vault (Obsidian, Logseq, Typora, VS Code, or plain folder).
         # Omit or comment out to preview with built-in examples/demo-vault.
-        vaultRoot: '/absolute/path/to/your/markdown-vault'
+        # vaultRoot: '/absolute/path/to/your/markdown-vault'
 
         # Vault mode:
         #   "auto"     (default) - auto-detects Karpathy LLM Wiki layout vs any generic Markdown folder
@@ -17,6 +17,8 @@
         # Optional: directory to store local reading telemetry & radar queue JSON (outside your vault).
         # Defaults to `<plugin-dir>/.data`.
         # dataDir: '/absolute/path/to/dsh-llm-wiki-data'
+
+        # allowPrivateRadarUrls: false  # Enable only for trusted internal feeds.
 
         # Optional: customize your learning persona for inline Ask, Feynman Quiz, and Radar curation.
         # Defaults to an AI product & engineering knowledge learner; change to any domain you study.

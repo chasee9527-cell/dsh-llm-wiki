@@ -4789,7 +4789,7 @@ window.__ModuleLoader__.load({
             onRefreshRadar();
             if (action === "ingest") {
               onVaultChanged();
-              const detailHint = res.fullTextFetched ? "已抓取全文并按 6 段式规范精编入库" : "已按 6 段式规范基于公开摘要入库（原站受限已标注）";
+              const detailHint = res.contentProvenance === "extracted" ? "已提取网页正文并按 6 段式规范精编入库" : "已按 6 段式规范基于公开摘要入库（原站受限已标注）";
               onToast({
                 tone: "success",
                 message: detailHint,
@@ -5906,6 +5906,16 @@ window.__ModuleLoader__.load({
       // src/home-radar-reader.tsx
       var import_react20 = __toESM(require("react"), 1);
 
+      // src/url-safety.mjs
+      function safeMarkdownUrl(value, image = false) {
+        try {
+          const url = new URL(value);
+          return image ? ["http:", "https:"].includes(url.protocol) : ["http:", "https:", "mailto:"].includes(url.protocol);
+        } catch {
+          return false;
+        }
+      }
+
       // src/markdown.tsx
       var import_react18 = __toESM(require("react"), 1);
       function copyTextFallback(text) {
@@ -5968,7 +5978,7 @@ window.__ModuleLoader__.load({
           const key = `${keyPrefix}-${index++}`;
           if (token.startsWith("![")) {
             const img = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(token);
-            if (!img) {
+            if (!img || !safeMarkdownUrl(img[2], true)) {
               nodes.push(token);
             } else {
               nodes.push(
@@ -6005,7 +6015,7 @@ window.__ModuleLoader__.load({
             );
           } else if (token.startsWith("[")) {
             const link = /^\[([^\]]*)\]\(([^)\s]+)\)$/.exec(token);
-            if (!link) {
+            if (!link || !safeMarkdownUrl(link[2])) {
               nodes.push(token);
             } else {
               nodes.push(
@@ -6239,7 +6249,7 @@ window.__ModuleLoader__.load({
               onChanged();
               onToast({
                 tone: result.boardUpdated ? "success" : "warn",
-                message: result.fullTextFetched ? "已基于全文按 6 段式规范精编入库并更新看板" : result.boardUpdated ? "已按 6 段式规范基于公开导读入库并更新看板" : "文章已入库，但收录看板未自动追加，请检查格式",
+                message: result.contentProvenance === "extracted" ? result.boardUpdated ? "已基于提取正文精编入库并更新看板" : "已基于提取正文精编入库，看板未更新" : result.boardUpdated ? "已按 6 段式规范基于公开导读入库并更新看板" : "文章已入库，但收录看板未自动追加，请检查格式",
                 actionLabel: result.relPath ? "去精读" : void 0,
                 onAction: result.relPath ? () => onOpenDoc(result.relPath) : void 0
               });
@@ -6456,6 +6466,7 @@ window.__ModuleLoader__.load({
       }
       function useResource(load, key, nonce) {
         const [state, setState] = import_react26.default.useState({ status: "loading" });
+        const [loadedKey, setLoadedKey] = import_react26.default.useState(null);
         const [busy, setBusy] = import_react26.default.useState(false);
         const [localNonce, setLocalNonce] = import_react26.default.useState(0);
         const loadRef = import_react26.default.useRef(load);
@@ -6466,7 +6477,10 @@ window.__ModuleLoader__.load({
           setBusy(true);
           setState((previous) => previous.status === "ready" ? previous : { status: "loading" });
           loadRef.current(controller.signal).then((data) => {
-            if (alive) setState({ status: "ready", data });
+            if (alive) {
+              setLoadedKey(key);
+              setState({ status: "ready", data });
+            }
           }).catch((error) => {
             if (!alive || controller.signal.aborted) return;
             setState(toErrorState(error));
@@ -6479,7 +6493,7 @@ window.__ModuleLoader__.load({
           };
         }, [key, nonce, localNonce]);
         const reload = import_react26.default.useCallback(() => setLocalNonce((value) => value + 1), []);
-        return { state, busy, reload };
+        return { state: loadedKey !== key && state.status === "ready" ? { status: "loading" } : state, busy: busy || loadedKey !== key, reload };
       }
       function useDebounced(value, delay = 220) {
         const [debounced, setDebounced] = import_react26.default.useState(value);
@@ -7556,10 +7570,10 @@ window.__ModuleLoader__.load({
         const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
         const currentPage = Math.min(page, pageCount - 1);
         const slice = items.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
-        const activeRel = selected && items.some((item) => item.relPath === selected) ? selected : items[0]?.relPath ?? null;
+        const activeRel = selected ?? (!listing.busy && !openRelPath ? items[0]?.relPath ?? null : null);
         import_react38.default.useEffect(() => {
-          if (activeRel && activeRel !== selected) setSelected(activeRel);
-        }, [activeRel, selected]);
+          if (!openRelPath && activeRel && activeRel !== selected) setSelected(activeRel);
+        }, [activeRel, selected, openRelPath]);
         const currentDoc = doc.state.status === "ready" ? doc.state.data : null;
         const containerRef = import_react38.default.useRef(null);
         const detailScrollRef = import_react38.default.useRef(null);
@@ -8219,7 +8233,7 @@ window.__ModuleLoader__.load({
         --text-caption-1-semibold--letter-spacing: 0.15px;
         --text-caption-1-semibold--font-weight: 600;
       }
-      .bg-button-danger {
+      :where(.dsh-llm-wiki) .bg-button-danger {
         position: relative;
         isolation: isolate;
         background-image: var(--gradient-button-danger-default);
@@ -8250,7 +8264,7 @@ window.__ModuleLoader__.load({
           display: none;
         }
       }
-      .bg-button-primary {
+      :where(.dsh-llm-wiki) .bg-button-primary {
         position: relative;
         isolation: isolate;
         background-image: var(--gradient-button-primary-default);
@@ -8281,40 +8295,40 @@ window.__ModuleLoader__.load({
           display: none;
         }
       }
-      .pointer-events-none {
+      :where(.dsh-llm-wiki) .pointer-events-none {
         pointer-events: none;
       }
-      .visible {
+      :where(.dsh-llm-wiki) .visible {
         visibility: visible;
       }
-      .absolute {
+      :where(.dsh-llm-wiki) .absolute {
         position: absolute;
       }
-      .fixed {
+      :where(.dsh-llm-wiki) .fixed {
         position: fixed;
       }
-      .relative {
+      :where(.dsh-llm-wiki) .relative {
         position: relative;
       }
-      .inset-0 {
+      :where(.dsh-llm-wiki) .inset-0 {
         inset: 0px;
       }
-      .inset-x-0 {
+      :where(.dsh-llm-wiki) .inset-x-0 {
         inset-inline: 0px;
       }
-      .top-0 {
+      :where(.dsh-llm-wiki) .top-0 {
         top: 0px;
       }
-      .left-0 {
+      :where(.dsh-llm-wiki) .left-0 {
         left: 0px;
       }
-      .isolate {
+      :where(.dsh-llm-wiki) .isolate {
         isolation: isolate;
       }
-      .z-10 {
+      :where(.dsh-llm-wiki) .z-10 {
         z-index: 10;
       }
-      .container {
+      :where(.dsh-llm-wiki) .container {
         width: 100%;
         @media (width >= 40rem) {
           max-width: 40rem;
@@ -8332,106 +8346,106 @@ window.__ModuleLoader__.load({
           max-width: 96rem;
         }
       }
-      .mt-1 {
+      :where(.dsh-llm-wiki) .mt-1 {
         margin-top: var(--spacing);
       }
-      .block {
+      :where(.dsh-llm-wiki) .block {
         display: block;
       }
-      .contents {
+      :where(.dsh-llm-wiki) .contents {
         display: contents;
       }
-      .flex {
+      :where(.dsh-llm-wiki) .flex {
         display: flex;
       }
-      .grid {
+      :where(.dsh-llm-wiki) .grid {
         display: grid;
       }
-      .hidden {
+      :where(.dsh-llm-wiki) .hidden {
         display: none;
       }
-      .inline-flex {
+      :where(.dsh-llm-wiki) .inline-flex {
         display: inline-flex;
       }
-      .table {
+      :where(.dsh-llm-wiki) .table {
         display: table;
       }
-      .size-1\\.5 {
+      :where(.dsh-llm-wiki) .size-1\\.5 {
         width: calc(var(--spacing) * 1.5);
         height: calc(var(--spacing) * 1.5);
       }
-      .size-3 {
+      :where(.dsh-llm-wiki) .size-3 {
         width: calc(var(--spacing) * 3);
         height: calc(var(--spacing) * 3);
       }
-      .size-3\\.5 {
+      :where(.dsh-llm-wiki) .size-3\\.5 {
         width: calc(var(--spacing) * 3.5);
         height: calc(var(--spacing) * 3.5);
       }
-      .size-4 {
+      :where(.dsh-llm-wiki) .size-4 {
         width: calc(var(--spacing) * 4);
         height: calc(var(--spacing) * 4);
       }
-      .size-5 {
+      :where(.dsh-llm-wiki) .size-5 {
         width: calc(var(--spacing) * 5);
         height: calc(var(--spacing) * 5);
       }
-      .size-6 {
+      :where(.dsh-llm-wiki) .size-6 {
         width: calc(var(--spacing) * 6);
         height: calc(var(--spacing) * 6);
       }
-      .size-8 {
+      :where(.dsh-llm-wiki) .size-8 {
         width: calc(var(--spacing) * 8);
         height: calc(var(--spacing) * 8);
       }
-      .size-9 {
+      :where(.dsh-llm-wiki) .size-9 {
         width: calc(var(--spacing) * 9);
         height: calc(var(--spacing) * 9);
       }
-      .size-\\[18px\\] {
+      :where(.dsh-llm-wiki) .size-\\[18px\\] {
         width: 18px;
         height: 18px;
       }
-      .h-4 {
+      :where(.dsh-llm-wiki) .h-4 {
         height: calc(var(--spacing) * 4);
       }
-      .h-6 {
+      :where(.dsh-llm-wiki) .h-6 {
         height: calc(var(--spacing) * 6);
       }
-      .h-8 {
+      :where(.dsh-llm-wiki) .h-8 {
         height: calc(var(--spacing) * 8);
       }
-      .h-9 {
+      :where(.dsh-llm-wiki) .h-9 {
         height: calc(var(--spacing) * 9);
       }
-      .h-\\[25px\\] {
+      :where(.dsh-llm-wiki) .h-\\[25px\\] {
         height: 25px;
       }
-      .h-\\[28px\\] {
+      :where(.dsh-llm-wiki) .h-\\[28px\\] {
         height: 28px;
       }
-      .h-full {
+      :where(.dsh-llm-wiki) .h-full {
         height: 100%;
       }
-      .min-h-0 {
+      :where(.dsh-llm-wiki) .min-h-0 {
         min-height: 0px;
       }
-      .w-\\[25px\\] {
+      :where(.dsh-llm-wiki) .w-\\[25px\\] {
         width: 25px;
       }
-      .w-\\[28px\\] {
+      :where(.dsh-llm-wiki) .w-\\[28px\\] {
         width: 28px;
       }
-      .min-w-0 {
+      :where(.dsh-llm-wiki) .min-w-0 {
         min-width: 0px;
       }
-      .flex-1 {
+      :where(.dsh-llm-wiki) .flex-1 {
         flex: 1;
       }
-      .shrink-0 {
+      :where(.dsh-llm-wiki) .shrink-0 {
         flex-shrink: 0;
       }
-      .button-press-motion {
+      :where(.dsh-llm-wiki) .button-press-motion {
         transition: background-color var(--button-transition-ms) ease, border-color var(--button-transition-ms) ease, box-shadow var(--button-transition-ms) ease, color var(--button-transition-ms) ease, transform 420ms cubic-bezier(0.4, 0, 0.2, 1);
         &:active:not(:disabled):not([aria-disabled="true"]) {
           transform: scale(0.98);
@@ -8445,518 +8459,518 @@ window.__ModuleLoader__.load({
           transform: none;
         }
       }
-      .transform {
+      :where(.dsh-llm-wiki) .transform {
         transform: var(--tw-rotate-x, ) var(--tw-rotate-y, ) var(--tw-rotate-z, ) var(--tw-skew-x, ) var(--tw-skew-y, );
       }
-      .cursor-not-allowed {
+      :where(.dsh-llm-wiki) .cursor-not-allowed {
         cursor: not-allowed;
       }
-      .cursor-pointer {
+      :where(.dsh-llm-wiki) .cursor-pointer {
         cursor: pointer;
       }
-      .flex-col {
+      :where(.dsh-llm-wiki) .flex-col {
         flex-direction: column;
       }
-      .flex-wrap {
+      :where(.dsh-llm-wiki) .flex-wrap {
         flex-wrap: wrap;
       }
-      .items-center {
+      :where(.dsh-llm-wiki) .items-center {
         align-items: center;
       }
-      .items-start {
+      :where(.dsh-llm-wiki) .items-start {
         align-items: flex-start;
       }
-      .justify-center {
+      :where(.dsh-llm-wiki) .justify-center {
         justify-content: center;
       }
-      .gap-0\\.5 {
+      :where(.dsh-llm-wiki) .gap-0\\.5 {
         gap: calc(var(--spacing) * 0.5);
       }
-      .gap-1 {
+      :where(.dsh-llm-wiki) .gap-1 {
         gap: var(--spacing);
       }
-      .gap-1\\.5 {
+      :where(.dsh-llm-wiki) .gap-1\\.5 {
         gap: calc(var(--spacing) * 1.5);
       }
-      .gap-2 {
+      :where(.dsh-llm-wiki) .gap-2 {
         gap: calc(var(--spacing) * 2);
       }
-      .truncate {
+      :where(.dsh-llm-wiki) .truncate {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .overflow-hidden {
+      :where(.dsh-llm-wiki) .overflow-hidden {
         overflow: hidden;
       }
-      .overflow-visible {
+      :where(.dsh-llm-wiki) .overflow-visible {
         overflow: visible;
       }
-      .overflow-y-auto {
+      :where(.dsh-llm-wiki) .overflow-y-auto {
         overflow-y: auto;
       }
-      .rounded {
+      :where(.dsh-llm-wiki) .rounded {
         border-radius: 0.25rem;
       }
-      .rounded-2lg {
+      :where(.dsh-llm-wiki) .rounded-2lg {
         border-radius: var(--radius-2lg);
       }
-      .rounded-\\[7px\\] {
+      :where(.dsh-llm-wiki) .rounded-\\[7px\\] {
         border-radius: 7px;
       }
-      .rounded-\\[10px\\] {
+      :where(.dsh-llm-wiki) .rounded-\\[10px\\] {
         border-radius: 10px;
       }
-      .rounded-full {
+      :where(.dsh-llm-wiki) .rounded-full {
         border-radius: calc(infinity * 1px);
       }
-      .rounded-lg {
+      :where(.dsh-llm-wiki) .rounded-lg {
         border-radius: var(--radius-lg);
       }
-      .rounded-md {
+      :where(.dsh-llm-wiki) .rounded-md {
         border-radius: var(--radius-md);
       }
-      .rounded-sm {
+      :where(.dsh-llm-wiki) .rounded-sm {
         border-radius: var(--radius-sm);
       }
-      .border {
+      :where(.dsh-llm-wiki) .border {
         border-style: var(--tw-border-style);
         border-width: 1px;
       }
-      .border-border-button-default {
+      :where(.dsh-llm-wiki) .border-border-button-default {
         border-color: var(--color-border-button-default);
       }
-      .bg-accent-400 {
+      :where(.dsh-llm-wiki) .bg-accent-400 {
         background-color: var(--color-accent-400);
       }
-      .bg-background-primary-default {
+      :where(.dsh-llm-wiki) .bg-background-primary-default {
         background-color: var(--color-background-primary-default);
       }
-      .bg-background-secondary-default {
+      :where(.dsh-llm-wiki) .bg-background-secondary-default {
         background-color: var(--color-background-secondary-default);
       }
-      .bg-background-tertiary-default {
+      :where(.dsh-llm-wiki) .bg-background-tertiary-default {
         background-color: var(--color-background-tertiary-default);
       }
-      .bg-badge-neutral-background {
+      :where(.dsh-llm-wiki) .bg-badge-neutral-background {
         background-color: var(--color-badge-neutral-background);
       }
-      .bg-button-ghost-background {
+      :where(.dsh-llm-wiki) .bg-button-ghost-background {
         background-color: var(--color-button-ghost-background);
       }
-      .bg-green-500 {
+      :where(.dsh-llm-wiki) .bg-green-500 {
         background-color: var(--color-green-500);
       }
-      .bg-indigo-500 {
+      :where(.dsh-llm-wiki) .bg-indigo-500 {
         background-color: var(--color-indigo-500);
       }
-      .bg-kbd-background {
+      :where(.dsh-llm-wiki) .bg-kbd-background {
         background-color: var(--color-kbd-background);
       }
-      .bg-segmented-control-background {
+      :where(.dsh-llm-wiki) .bg-segmented-control-background {
         background-color: var(--color-segmented-control-background);
       }
-      .bg-segmented-control-selected-background {
+      :where(.dsh-llm-wiki) .bg-segmented-control-selected-background {
         background-color: var(--color-segmented-control-selected-background);
       }
-      .bg-status-blue-background {
+      :where(.dsh-llm-wiki) .bg-status-blue-background {
         background-color: var(--color-status-blue-background);
       }
-      .bg-status-cyan-background {
+      :where(.dsh-llm-wiki) .bg-status-cyan-background {
         background-color: var(--color-status-cyan-background);
       }
-      .bg-status-dot-green-halo {
+      :where(.dsh-llm-wiki) .bg-status-dot-green-halo {
         background-color: var(--color-status-dot-green-halo);
       }
-      .bg-status-dot-indigo-halo {
+      :where(.dsh-llm-wiki) .bg-status-dot-indigo-halo {
         background-color: var(--color-status-dot-indigo-halo);
       }
-      .bg-status-dot-yellow-halo {
+      :where(.dsh-llm-wiki) .bg-status-dot-yellow-halo {
         background-color: var(--color-status-dot-yellow-halo);
       }
-      .bg-status-lime-background {
+      :where(.dsh-llm-wiki) .bg-status-lime-background {
         background-color: var(--color-status-lime-background);
       }
-      .bg-status-orange-background {
+      :where(.dsh-llm-wiki) .bg-status-orange-background {
         background-color: var(--color-status-orange-background);
       }
-      .bg-status-purple-background {
+      :where(.dsh-llm-wiki) .bg-status-purple-background {
         background-color: var(--color-status-purple-background);
       }
-      .bg-status-rose-background {
+      :where(.dsh-llm-wiki) .bg-status-rose-background {
         background-color: var(--color-status-rose-background);
       }
-      .bg-status-yellow-background {
+      :where(.dsh-llm-wiki) .bg-status-yellow-background {
         background-color: var(--color-status-yellow-background);
       }
-      .bg-yellow-500 {
+      :where(.dsh-llm-wiki) .bg-yellow-500 {
         background-color: var(--color-yellow-500);
       }
-      .bg-linear-to-b {
+      :where(.dsh-llm-wiki) .bg-linear-to-b {
         --tw-gradient-position: to bottom;
         @supports (background-image: linear-gradient(in lab, red, red)) {
           --tw-gradient-position: to bottom in oklab;
         }
         background-image: linear-gradient(var(--tw-gradient-stops));
       }
-      .from-\\[var\\(--atlas-paper-bg\\)\\] {
+      :where(.dsh-llm-wiki) .from-\\[var\\(--atlas-paper-bg\\)\\] {
         --tw-gradient-from: var(--atlas-paper-bg);
         --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
       }
-      .from-background-primary-default {
+      :where(.dsh-llm-wiki) .from-background-primary-default {
         --tw-gradient-from: var(--color-background-primary-default);
         --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
       }
-      .to-transparent {
+      :where(.dsh-llm-wiki) .to-transparent {
         --tw-gradient-to: transparent;
         --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
       }
-      .\\[mask-image\\:linear-gradient\\(to_bottom\\,black\\,transparent\\)\\] {
+      :where(.dsh-llm-wiki) .\\[mask-image\\:linear-gradient\\(to_bottom\\,black\\,transparent\\)\\] {
         mask-image: linear-gradient(to bottom,black,transparent);
       }
-      .p-0 {
+      :where(.dsh-llm-wiki) .p-0 {
         padding: 0px;
       }
-      .p-1 {
+      :where(.dsh-llm-wiki) .p-1 {
         padding: var(--spacing);
       }
-      .p-2 {
+      :where(.dsh-llm-wiki) .p-2 {
         padding: calc(var(--spacing) * 2);
       }
-      .p-\\[3px\\] {
+      :where(.dsh-llm-wiki) .p-\\[3px\\] {
         padding: 3px;
       }
-      .px-0 {
+      :where(.dsh-llm-wiki) .px-0 {
         padding-inline: 0px;
       }
-      .px-0\\.5 {
+      :where(.dsh-llm-wiki) .px-0\\.5 {
         padding-inline: calc(var(--spacing) * 0.5);
       }
-      .px-1 {
+      :where(.dsh-llm-wiki) .px-1 {
         padding-inline: var(--spacing);
       }
-      .px-1\\.5 {
+      :where(.dsh-llm-wiki) .px-1\\.5 {
         padding-inline: calc(var(--spacing) * 1.5);
       }
-      .px-2 {
+      :where(.dsh-llm-wiki) .px-2 {
         padding-inline: calc(var(--spacing) * 2);
       }
-      .px-2\\.5 {
+      :where(.dsh-llm-wiki) .px-2\\.5 {
         padding-inline: calc(var(--spacing) * 2.5);
       }
-      .px-3 {
+      :where(.dsh-llm-wiki) .px-3 {
         padding-inline: calc(var(--spacing) * 3);
       }
-      .py-0\\.5 {
+      :where(.dsh-llm-wiki) .py-0\\.5 {
         padding-block: calc(var(--spacing) * 0.5);
       }
-      .py-1 {
+      :where(.dsh-llm-wiki) .py-1 {
         padding-block: var(--spacing);
       }
-      .py-1\\.5 {
+      :where(.dsh-llm-wiki) .py-1\\.5 {
         padding-block: calc(var(--spacing) * 1.5);
       }
-      .py-px {
+      :where(.dsh-llm-wiki) .py-px {
         padding-block: 1px;
       }
-      .pt-2 {
+      :where(.dsh-llm-wiki) .pt-2 {
         padding-top: calc(var(--spacing) * 2);
       }
-      .text-center {
+      :where(.dsh-llm-wiki) .text-center {
         text-align: center;
       }
-      .text-left {
+      :where(.dsh-llm-wiki) .text-left {
         text-align: left;
       }
-      .font-sans {
+      :where(.dsh-llm-wiki) .font-sans {
         font-family: var(--font-sans);
       }
-      .text-body-medium {
+      :where(.dsh-llm-wiki) .text-body-medium {
         font-size: var(--text-body-medium);
         line-height: var(--tw-leading, var(--text-body-medium--line-height));
         letter-spacing: var(--tw-tracking, var(--text-body-medium--letter-spacing));
         font-weight: var(--tw-font-weight, var(--text-body-medium--font-weight));
       }
-      .text-body-regular {
+      :where(.dsh-llm-wiki) .text-body-regular {
         font-size: var(--text-body-regular);
         line-height: var(--tw-leading, var(--text-body-regular--line-height));
         letter-spacing: var(--tw-tracking, var(--text-body-regular--letter-spacing));
         font-weight: var(--tw-font-weight, var(--text-body-regular--font-weight));
       }
-      .text-caption-1-medium {
+      :where(.dsh-llm-wiki) .text-caption-1-medium {
         font-size: var(--text-caption-1-medium);
         line-height: var(--tw-leading, var(--text-caption-1-medium--line-height));
         letter-spacing: var(--tw-tracking, var(--text-caption-1-medium--letter-spacing));
         font-weight: var(--tw-font-weight, var(--text-caption-1-medium--font-weight));
       }
-      .text-caption-1-semibold {
+      :where(.dsh-llm-wiki) .text-caption-1-semibold {
         font-size: var(--text-caption-1-semibold);
         line-height: var(--tw-leading, var(--text-caption-1-semibold--line-height));
         letter-spacing: var(--tw-tracking, var(--text-caption-1-semibold--letter-spacing));
         font-weight: var(--tw-font-weight, var(--text-caption-1-semibold--font-weight));
       }
-      .text-title-1-semibold {
+      :where(.dsh-llm-wiki) .text-title-1-semibold {
         font-size: var(--text-title-1-semibold);
         line-height: var(--tw-leading, var(--text-title-1-semibold--line-height));
         letter-spacing: var(--tw-tracking, var(--text-title-1-semibold--letter-spacing));
         font-weight: var(--tw-font-weight, var(--text-title-1-semibold--font-weight));
       }
-      .text-xs {
+      :where(.dsh-llm-wiki) .text-xs {
         font-size: var(--text-xs);
         line-height: var(--tw-leading, var(--text-xs--line-height));
       }
-      .text-\\[11\\.5px\\] {
+      :where(.dsh-llm-wiki) .text-\\[11\\.5px\\] {
         font-size: 11.5px;
       }
-      .text-\\[12\\.5px\\] {
+      :where(.dsh-llm-wiki) .text-\\[12\\.5px\\] {
         font-size: 12.5px;
       }
-      .text-\\[12px\\] {
+      :where(.dsh-llm-wiki) .text-\\[12px\\] {
         font-size: 12px;
       }
-      .text-\\[13px\\] {
+      :where(.dsh-llm-wiki) .text-\\[13px\\] {
         font-size: 13px;
       }
-      .font-medium {
+      :where(.dsh-llm-wiki) .font-medium {
         --tw-font-weight: var(--font-weight-medium);
         font-weight: var(--font-weight-medium);
       }
-      .font-semibold {
+      :where(.dsh-llm-wiki) .font-semibold {
         --tw-font-weight: var(--font-weight-semibold);
         font-weight: var(--font-weight-semibold);
       }
-      .tracking-normal {
+      :where(.dsh-llm-wiki) .tracking-normal {
         --tw-tracking: var(--tracking-normal);
         letter-spacing: var(--tracking-normal);
       }
-      .whitespace-nowrap {
+      :where(.dsh-llm-wiki) .whitespace-nowrap {
         white-space: nowrap;
       }
-      .text-\\[var\\(--atlas-accent\\)\\] {
+      :where(.dsh-llm-wiki) .text-\\[var\\(--atlas-accent\\)\\] {
         color: var(--atlas-accent);
       }
-      .text-\\[var\\(--atlas-ink\\)\\] {
+      :where(.dsh-llm-wiki) .text-\\[var\\(--atlas-ink\\)\\] {
         color: var(--atlas-ink);
       }
-      .text-\\[var\\(--atlas-muted\\)\\] {
+      :where(.dsh-llm-wiki) .text-\\[var\\(--atlas-muted\\)\\] {
         color: var(--atlas-muted);
       }
-      .text-button-ghost-foreground {
+      :where(.dsh-llm-wiki) .text-button-ghost-foreground {
         color: var(--color-button-ghost-foreground);
       }
-      .text-foreground-full {
+      :where(.dsh-llm-wiki) .text-foreground-full {
         color: var(--color-foreground-full);
       }
-      .text-foreground-icon-primary {
+      :where(.dsh-llm-wiki) .text-foreground-icon-primary {
         color: var(--color-foreground-icon-primary);
       }
-      .text-kbd-foreground {
+      :where(.dsh-llm-wiki) .text-kbd-foreground {
         color: var(--color-kbd-foreground);
       }
-      .text-status-blue-text {
+      :where(.dsh-llm-wiki) .text-status-blue-text {
         color: var(--color-status-blue-text);
       }
-      .text-status-cyan-text {
+      :where(.dsh-llm-wiki) .text-status-cyan-text {
         color: var(--color-status-cyan-text);
       }
-      .text-status-lime-text {
+      :where(.dsh-llm-wiki) .text-status-lime-text {
         color: var(--color-status-lime-text);
       }
-      .text-status-orange-text {
+      :where(.dsh-llm-wiki) .text-status-orange-text {
         color: var(--color-status-orange-text);
       }
-      .text-status-purple-text {
+      :where(.dsh-llm-wiki) .text-status-purple-text {
         color: var(--color-status-purple-text);
       }
-      .text-status-rose-text {
+      :where(.dsh-llm-wiki) .text-status-rose-text {
         color: var(--color-status-rose-text);
       }
-      .text-status-yellow-text {
+      :where(.dsh-llm-wiki) .text-status-yellow-text {
         color: var(--color-status-yellow-text);
       }
-      .text-text-primary {
+      :where(.dsh-llm-wiki) .text-text-primary {
         color: var(--color-text-primary);
       }
-      .text-text-secondary {
+      :where(.dsh-llm-wiki) .text-text-secondary {
         color: var(--color-text-secondary);
       }
-      .text-text-white {
+      :where(.dsh-llm-wiki) .text-text-white {
         color: var(--color-text-white);
       }
-      .text-white {
+      :where(.dsh-llm-wiki) .text-white {
         color: var(--color-white);
       }
-      .opacity-50 {
+      :where(.dsh-llm-wiki) .opacity-50 {
         opacity: 50%;
       }
-      .shadow-2xs {
+      :where(.dsh-llm-wiki) .shadow-2xs {
         --tw-shadow: 0 1px var(--tw-shadow-color, rgb(0 0 0 / 0.05));
         box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
       }
-      .shadow-xs {
+      :where(.dsh-llm-wiki) .shadow-xs {
         --tw-shadow: 0 1px 2px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.05));
         box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
       }
-      .blur {
+      :where(.dsh-llm-wiki) .blur {
         --tw-blur: blur(8px);
         filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
       }
-      .backdrop-blur-\\[1px\\] {
+      :where(.dsh-llm-wiki) .backdrop-blur-\\[1px\\] {
         --tw-backdrop-blur: blur(1px);
         -webkit-backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
         backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
       }
-      .backdrop-blur-\\[4px\\] {
+      :where(.dsh-llm-wiki) .backdrop-blur-\\[4px\\] {
         --tw-backdrop-blur: blur(4px);
         -webkit-backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
         backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
       }
-      .transition-\\[background-color\\,border-color\\,box-shadow\\,color\\] {
+      :where(.dsh-llm-wiki) .transition-\\[background-color\\,border-color\\,box-shadow\\,color\\] {
         transition-property: background-color,border-color,box-shadow,color;
         transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
         transition-duration: var(--tw-duration, var(--default-transition-duration));
       }
-      .transition-\\[padding\\,font-size\\] {
+      :where(.dsh-llm-wiki) .transition-\\[padding\\,font-size\\] {
         transition-property: padding,font-size;
         transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
         transition-duration: var(--tw-duration, var(--default-transition-duration));
       }
-      .transition-\\[transform\\,width\\,height\\] {
+      :where(.dsh-llm-wiki) .transition-\\[transform\\,width\\,height\\] {
         transition-property: transform,width,height;
         transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
         transition-duration: var(--tw-duration, var(--default-transition-duration));
       }
-      .transition-colors {
+      :where(.dsh-llm-wiki) .transition-colors {
         transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to;
         transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
         transition-duration: var(--tw-duration, var(--default-transition-duration));
       }
-      .duration-150 {
+      :where(.dsh-llm-wiki) .duration-150 {
         --tw-duration: 150ms;
         transition-duration: 150ms;
       }
-      .duration-200 {
+      :where(.dsh-llm-wiki) .duration-200 {
         --tw-duration: 200ms;
         transition-duration: 200ms;
       }
-      .ease-out {
+      :where(.dsh-llm-wiki) .ease-out {
         --tw-ease: var(--ease-out);
         transition-timing-function: var(--ease-out);
       }
-      .outline-none {
+      :where(.dsh-llm-wiki) .outline-none {
         --tw-outline-style: none;
         outline-style: none;
       }
-      .select-none {
+      :where(.dsh-llm-wiki) .select-none {
         -webkit-user-select: none;
         user-select: none;
       }
       @media (hover: hover) {
-        .hover\\:border-border-button-hover:hover {
+        :where(.dsh-llm-wiki) .hover\\:border-border-button-hover:hover {
           border-color: var(--color-border-button-hover);
         }
-        .hover\\:bg-background-primary-hover:hover {
+        :where(.dsh-llm-wiki) .hover\\:bg-background-primary-hover:hover {
           background-color: var(--color-background-primary-hover);
         }
-        .hover\\:bg-button-ghost-hover:hover {
+        :where(.dsh-llm-wiki) .hover\\:bg-button-ghost-hover:hover {
           background-color: var(--color-button-ghost-hover);
         }
-        .hover\\:text-text-primary:hover {
+        :where(.dsh-llm-wiki) .hover\\:text-text-primary:hover {
           color: var(--color-text-primary);
         }
       }
-      .focus-visible\\:relative:focus-visible {
+      :where(.dsh-llm-wiki) .focus-visible\\:relative:focus-visible {
         position: relative;
       }
-      .focus-visible\\:z-10:focus-visible {
+      :where(.dsh-llm-wiki) .focus-visible\\:z-10:focus-visible {
         z-index: 10;
       }
-      .focus-visible\\:ring-2:focus-visible {
+      :where(.dsh-llm-wiki) .focus-visible\\:ring-2:focus-visible {
         --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
         box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
       }
-      .focus-visible\\:ring-border-focus-ring:focus-visible {
+      :where(.dsh-llm-wiki) .focus-visible\\:ring-border-focus-ring:focus-visible {
         --tw-ring-color: var(--color-border-focus-ring);
       }
-      .focus-visible\\:ring-offset-2:focus-visible {
+      :where(.dsh-llm-wiki) .focus-visible\\:ring-offset-2:focus-visible {
         --tw-ring-offset-width: 2px;
         --tw-ring-offset-shadow: var(--tw-ring-inset, ) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
       }
-      .active\\:border-border-button-active:active {
+      :where(.dsh-llm-wiki) .active\\:border-border-button-active:active {
         border-color: var(--color-border-button-active);
       }
-      .active\\:bg-background-primary-active:active {
+      :where(.dsh-llm-wiki) .active\\:bg-background-primary-active:active {
         background-color: var(--color-background-primary-active);
       }
-      .active\\:bg-button-ghost-active:active {
+      :where(.dsh-llm-wiki) .active\\:bg-button-ghost-active:active {
         background-color: var(--color-button-ghost-active);
       }
-      .disabled\\:cursor-not-allowed:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:cursor-not-allowed:disabled {
         cursor: not-allowed;
       }
-      .disabled\\:border-border-button-default:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:border-border-button-default:disabled {
         border-color: var(--color-border-button-default);
       }
-      .disabled\\:bg-background-primary-disabled:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:bg-background-primary-disabled:disabled {
         background-color: var(--color-background-primary-disabled);
       }
-      .disabled\\:bg-button-ghost-disabled:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:bg-button-ghost-disabled:disabled {
         background-color: var(--color-button-ghost-disabled);
       }
-      .disabled\\:text-button-ghost-disabled-foreground:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:text-button-ghost-disabled-foreground:disabled {
         color: var(--color-button-ghost-disabled-foreground);
       }
-      .disabled\\:text-button-primary-disabled-foreground:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:text-button-primary-disabled-foreground:disabled {
         color: var(--color-button-primary-disabled-foreground);
       }
-      .disabled\\:text-foreground-disabled-danger:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:text-foreground-disabled-danger:disabled {
         color: var(--color-foreground-disabled-danger);
       }
-      .disabled\\:text-icon-button-disabled-foreground:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:text-icon-button-disabled-foreground:disabled {
         color: var(--color-icon-button-disabled-foreground);
       }
-      .disabled\\:text-text-tertiary:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:text-text-tertiary:disabled {
         color: var(--color-text-tertiary);
       }
-      .disabled\\:opacity-45:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:opacity-45:disabled {
         opacity: 45%;
       }
-      .disabled\\:opacity-60:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:opacity-60:disabled {
         opacity: 60%;
       }
-      .disabled\\:shadow-none:disabled {
+      :where(.dsh-llm-wiki) .disabled\\:shadow-none:disabled {
         --tw-shadow: 0 0 #0000;
         box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
       }
-      .aria-disabled\\:cursor-not-allowed[aria-disabled="true"] {
+      :where(.dsh-llm-wiki) .aria-disabled\\:cursor-not-allowed[aria-disabled="true"] {
         cursor: not-allowed;
       }
-      .aria-disabled\\:border-border-button-default[aria-disabled="true"] {
+      :where(.dsh-llm-wiki) .aria-disabled\\:border-border-button-default[aria-disabled="true"] {
         border-color: var(--color-border-button-default);
       }
-      .aria-disabled\\:bg-background-primary-disabled[aria-disabled="true"] {
+      :where(.dsh-llm-wiki) .aria-disabled\\:bg-background-primary-disabled[aria-disabled="true"] {
         background-color: var(--color-background-primary-disabled);
       }
-      .aria-disabled\\:bg-button-ghost-disabled[aria-disabled="true"] {
+      :where(.dsh-llm-wiki) .aria-disabled\\:bg-button-ghost-disabled[aria-disabled="true"] {
         background-color: var(--color-button-ghost-disabled);
       }
-      .aria-disabled\\:text-button-ghost-disabled-foreground[aria-disabled="true"] {
+      :where(.dsh-llm-wiki) .aria-disabled\\:text-button-ghost-disabled-foreground[aria-disabled="true"] {
         color: var(--color-button-ghost-disabled-foreground);
       }
-      .aria-disabled\\:text-button-primary-disabled-foreground[aria-disabled="true"] {
+      :where(.dsh-llm-wiki) .aria-disabled\\:text-button-primary-disabled-foreground[aria-disabled="true"] {
         color: var(--color-button-primary-disabled-foreground);
       }
-      .aria-disabled\\:text-foreground-disabled-danger[aria-disabled="true"] {
+      :where(.dsh-llm-wiki) .aria-disabled\\:text-foreground-disabled-danger[aria-disabled="true"] {
         color: var(--color-foreground-disabled-danger);
       }
-      .aria-disabled\\:text-text-tertiary[aria-disabled="true"] {
+      :where(.dsh-llm-wiki) .aria-disabled\\:text-text-tertiary[aria-disabled="true"] {
         color: var(--color-text-tertiary);
       }
-      .aria-disabled\\:shadow-none[aria-disabled="true"] {
+      :where(.dsh-llm-wiki) .aria-disabled\\:shadow-none[aria-disabled="true"] {
         --tw-shadow: 0 0 #0000;
         box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
       }
-      .rtl\\:rotate-180:dir(rtl) {
+      :where(.dsh-llm-wiki) .rtl\\:rotate-180:dir(rtl) {
         rotate: 180deg;
       }
       .dsh-llm-wiki {
@@ -9522,7 +9536,7 @@ window.__ModuleLoader__.load({
       .dsh-llm-wiki button, .dsh-llm-wiki input, .dsh-llm-wiki select, .dsh-llm-wiki textarea {
         font-family: inherit;
       }
-      :where(.dsh-llm-wiki button) {
+      :where(.dsh-llm-wiki) :where(.dsh-llm-wiki button) {
         border-width: 0;
         border-style: solid;
         border-color: transparent;
@@ -9539,7 +9553,7 @@ window.__ModuleLoader__.load({
           opacity: 1;
         }
       }
-      .animate-number-fade {
+      :where(.dsh-llm-wiki) .animate-number-fade {
         animation: animate-number-fade 220ms ease-out;
       }
       @property --tw-rotate-x {
@@ -9781,7 +9795,7 @@ window.__ModuleLoader__.load({
       }
       @layer properties {
         @supports ((-webkit-hyphens: none) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
-          *, ::before, ::after, ::backdrop {
+          :where(.dsh-llm-wiki) *,:where(.dsh-llm-wiki)  ::before,:where(.dsh-llm-wiki)  ::after,:where(.dsh-llm-wiki)  ::backdrop {
             --tw-rotate-x: initial;
             --tw-rotate-y: initial;
             --tw-rotate-z: initial;
@@ -9841,8 +9855,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-
-      /* ---------- Atlas Custom Styles ---------- */
       /*
        * 统一视觉体系（BoardUI 基础款 × Ronas IT 柔雾画布 × Sociafy 色彩图表 × Corca 暗色锚点 × Flo 看板）：
        * - 三阶表面层级（柔雾画布 → 嵌入式底槽 → 浮起纯白纸卡），彻底告别白底套白底；
@@ -9943,7 +9955,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- header ---------- */
 
-      .dsh-llm-wiki__header {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__header {
         flex: none;
         display: flex;
         align-items: center;
@@ -9956,7 +9968,7 @@ window.__ModuleLoader__.load({
         z-index: 5;
       }
 
-      .dsh-llm-wiki__tabs {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tabs {
         position: relative;
         display: inline-flex;
         align-items: center;
@@ -9969,11 +9981,11 @@ window.__ModuleLoader__.load({
         scrollbar-width: none;
       }
 
-      .dsh-llm-wiki__tabs::-webkit-scrollbar {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tabs::-webkit-scrollbar {
         display: none;
       }
 
-      .dsh-llm-wiki__tab-thumb {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tab-thumb {
         position: absolute;
         top: 3px;
         bottom: 3px;
@@ -9986,7 +9998,7 @@ window.__ModuleLoader__.load({
         z-index: 0;
       }
 
-      .dsh-llm-wiki__tab {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tab {
         position: relative;
         z-index: 1;
         appearance: none;
@@ -10006,43 +10018,43 @@ window.__ModuleLoader__.load({
         transition: color var(--motion-fast) var(--ease-out), transform var(--motion-instant) var(--ease-out);
       }
 
-      .dsh-llm-wiki__tab:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tab:hover {
         color: var(--atlas-ink);
       }
 
-      .dsh-llm-wiki__tab:active {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tab:active {
         transform: scale(0.975);
       }
 
-      .dsh-llm-wiki__tab.is-active {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tab.is-active {
         color: var(--atlas-ink);
         font-weight: 600;
       }
 
-      .dsh-llm-wiki__tab.is-active svg {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tab.is-active svg {
         color: var(--atlas-accent);
       }
 
-      .dsh-llm-wiki__tab:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tab:focus-visible {
         outline: 2px solid var(--atlas-accent);
         outline-offset: 1px;
       }
 
-      .atlas-header-search {
+      :where(.dsh-llm-wiki) .atlas-header-search {
         position: relative;
         display: flex;
         align-items: center;
         width: 100%;
       }
 
-      .atlas-header-search__icon {
+      :where(.dsh-llm-wiki) .atlas-header-search__icon {
         position: absolute;
         left: 10px;
         color: var(--atlas-muted);
         pointer-events: none;
       }
 
-      .atlas-header-search__input {
+      :where(.dsh-llm-wiki) .atlas-header-search__input {
         width: 100%;
         height: 32px;
         padding: 0 42px 0 30px;
@@ -10057,18 +10069,18 @@ window.__ModuleLoader__.load({
           box-shadow var(--motion-fast) var(--ease-out);
       }
 
-      .atlas-header-search__input::placeholder {
+      :where(.dsh-llm-wiki) .atlas-header-search__input::placeholder {
         color: var(--atlas-muted);
       }
 
-      .atlas-header-search__input:focus {
+      :where(.dsh-llm-wiki) .atlas-header-search__input:focus {
         outline: none;
         background: var(--atlas-card);
         border-color: var(--atlas-accent);
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--atlas-accent) 16%, transparent);
       }
 
-      .atlas-header-search__kbd,
+      :where(.dsh-llm-wiki) .atlas-header-search__kbd,:where(.dsh-llm-wiki)
       .atlas-header-search__clear {
         position: absolute;
         right: 8px;
@@ -10077,12 +10089,12 @@ window.__ModuleLoader__.load({
         justify-content: center;
       }
 
-      .atlas-header-search__kbd {
+      :where(.dsh-llm-wiki) .atlas-header-search__kbd {
         pointer-events: none;
         opacity: 0.72;
       }
 
-      .atlas-header-search__clear {
+      :where(.dsh-llm-wiki) .atlas-header-search__clear {
         appearance: none;
         width: 20px;
         height: 20px;
@@ -10094,12 +10106,12 @@ window.__ModuleLoader__.load({
         transition: background-color var(--motion-instant) var(--ease-out), color var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-header-search__clear:hover {
+      :where(.dsh-llm-wiki) .atlas-header-search__clear:hover {
         background: var(--atlas-border);
         color: var(--atlas-ink);
       }
 
-      .atlas-spin-btn.is-spinning svg {
+      :where(.dsh-llm-wiki) .atlas-spin-btn.is-spinning svg {
         animation: atlas-spin 720ms linear infinite;
       }
 
@@ -10109,15 +10121,15 @@ window.__ModuleLoader__.load({
         }
       }
 
-      .atlas-theme-btn svg {
+      :where(.dsh-llm-wiki) .atlas-theme-btn svg {
         transition: transform var(--motion-normal) var(--ease-spring);
       }
 
-      .atlas-theme-btn:active svg {
+      :where(.dsh-llm-wiki) .atlas-theme-btn:active svg {
         transform: rotate(-28deg) scale(0.88);
       }
 
-      .dsh-llm-wiki__actions {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__actions {
         flex: none;
         display: flex;
         align-items: center;
@@ -10126,7 +10138,7 @@ window.__ModuleLoader__.load({
 
       /* 进度环 */
 
-      .dsh-llm-wiki__ring {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ring {
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -10136,31 +10148,31 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .dsh-llm-wiki__ring-track {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ring-track {
         stroke: var(--atlas-track);
       }
 
-      .dsh-llm-wiki__ring-fill {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ring-fill {
         stroke: var(--atlas-accent);
         stroke-linecap: round;
         transition: stroke-dashoffset 240ms ease;
       }
 
-      .dsh-llm-wiki__ring-text {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ring-text {
         font-size: 11px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
         color: var(--atlas-ink);
       }
 
-      .dsh-llm-wiki__ring-total {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ring-total {
         font-weight: 400;
         color: var(--atlas-muted);
       }
 
       /* 图标按钮 */
 
-      .dsh-llm-wiki__icon-button {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__icon-button {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -10175,31 +10187,31 @@ window.__ModuleLoader__.load({
         transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
       }
 
-      .dsh-llm-wiki__icon-button:hover:not(:disabled) {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__icon-button:hover:not(:disabled) {
         background: var(--atlas-well);
         color: var(--atlas-ink);
         border-color: var(--atlas-border-strong);
       }
 
-      .dsh-llm-wiki__icon-button[aria-pressed='true'] {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__icon-button[aria-pressed='true'] {
         background: var(--atlas-tint);
         border-color: var(--atlas-accent);
         color: var(--atlas-accent);
       }
 
-      .dsh-llm-wiki__icon-button:disabled {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__icon-button:disabled {
         opacity: 0.4;
         cursor: default;
       }
 
-      .dsh-llm-wiki__icon-button:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__icon-button:focus-visible {
         outline: 2px solid var(--atlas-accent);
         outline-offset: 1px;
       }
 
       /* ---------- body（双 Tab 保活视口） ---------- */
 
-      .dsh-llm-wiki__viewport {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__viewport {
         position: relative;
         flex: 1 1 auto;
         min-height: 0;
@@ -10207,7 +10219,7 @@ window.__ModuleLoader__.load({
         flex-direction: column;
       }
 
-      .dsh-llm-wiki__body {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__body {
         flex: 1 1 auto;
         min-height: 0;
         height: 100%;
@@ -10215,41 +10227,41 @@ window.__ModuleLoader__.load({
         padding: 14px 16px 16px;
       }
 
-      .dsh-llm-wiki__body.is-home {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__body.is-home {
         padding: 18px 22px 36px;
       }
 
-      .dsh-llm-wiki__body.is-hidden {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__body.is-hidden {
         display: none;
       }
 
       /* ---------- 三栏（知识库视图） ---------- */
 
-      .dsh-llm-wiki__panes {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__panes {
         display: grid;
         gap: 0;
         height: 100%;
         min-height: 0;
       }
 
-      .dsh-llm-wiki__panes > .dsh-llm-wiki__rail {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__panes > .dsh-llm-wiki__rail {
         padding: 10px 8px 14px;
         border-radius: 16px;
         background: var(--atlas-well);
         border: 1px solid var(--atlas-border);
       }
 
-      .dsh-llm-wiki__panes > .dsh-llm-wiki__column {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__panes > .dsh-llm-wiki__column {
         padding: 0 10px;
       }
 
-      .dsh-llm-wiki__panes > .dsh-llm-wiki__column.is-detail {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__panes > .dsh-llm-wiki__column.is-detail {
         padding: 0 0 0 10px;
       }
 
       /* 分隔条 */
 
-      .dsh-llm-wiki__divider {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__divider {
         display: flex;
         align-items: stretch;
         justify-content: center;
@@ -10259,14 +10271,14 @@ window.__ModuleLoader__.load({
         outline: none;
       }
 
-      .dsh-llm-wiki__divider > span {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__divider > span {
         width: 1px;
         background: var(--dsw-alias-border-l1);
         transition: width 120ms ease, background-color 120ms ease;
       }
 
-      .dsh-llm-wiki__divider:hover > span,
-      .dsh-llm-wiki__divider.is-dragging > span,
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__divider:hover > span,:where(.dsh-llm-wiki)
+      .dsh-llm-wiki__divider.is-dragging > span,:where(.dsh-llm-wiki)
       .dsh-llm-wiki__divider:focus-visible > span {
         width: 2px;
         background: var(--dsw-alias-brand-primary);
@@ -10274,7 +10286,7 @@ window.__ModuleLoader__.load({
 
       /* 折叠后窄条里的展开按钮 */
 
-      .dsh-llm-wiki__pane-handle {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__pane-handle {
         display: flex;
         align-items: center;
         justify-content: center;
@@ -10289,17 +10301,17 @@ window.__ModuleLoader__.load({
         transition: background-color 120ms ease, color 120ms ease;
       }
 
-      .dsh-llm-wiki__pane-handle:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__pane-handle:hover {
         background: var(--dsw-alias-bg-layer-1);
         color: var(--dsw-alias-label-primary);
       }
 
-      .dsh-llm-wiki__pane-handle:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__pane-handle:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         outline-offset: -2px;
       }
 
-      .dsh-llm-wiki__column {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__column {
         display: flex;
         flex-direction: column;
         gap: 12px;
@@ -10308,13 +10320,13 @@ window.__ModuleLoader__.load({
         overflow: auto;
       }
 
-      .dsh-llm-wiki__column.is-detail {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__column.is-detail {
         gap: 0;
       }
 
       /* ---------- 分类 / 模块列表 ---------- */
 
-      .dsh-llm-wiki__rail {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail {
         display: flex;
         flex-direction: column;
         gap: 1px;
@@ -10322,7 +10334,7 @@ window.__ModuleLoader__.load({
         overflow: auto;
       }
 
-      .dsh-llm-wiki__rail-item {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-item {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr) auto;
         align-items: center;
@@ -10341,12 +10353,12 @@ window.__ModuleLoader__.load({
         transition: background-color 120ms ease, color 120ms ease;
       }
 
-      .dsh-llm-wiki__rail-item:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-item:hover {
         background: var(--dsw-alias-bg-layer-1);
         color: var(--dsw-alias-label-primary);
       }
 
-      .dsh-llm-wiki__rail-item.is-active {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-item.is-active {
         background: var(--atlas-tint);
         border-left-color: var(--dsw-alias-brand-primary);
         color: var(--dsw-alias-label-primary);
@@ -10355,7 +10367,7 @@ window.__ModuleLoader__.load({
 
       /* 分类色点：与地图图例同源 */
 
-      .dsh-llm-wiki__dot-cat {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__dot-cat {
         flex: none;
         width: 6px;
         height: 6px;
@@ -10363,16 +10375,16 @@ window.__ModuleLoader__.load({
         background: var(--cat, var(--dsw-alias-label-secondary));
       }
 
-      .dsh-llm-wiki__rail-item > .dsh-llm-wiki__rail-bar {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-item > .dsh-llm-wiki__rail-bar {
         grid-column: 1 / -1;
       }
 
-      .dsh-llm-wiki__rail-item:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-item:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         outline-offset: -2px;
       }
 
-      .dsh-llm-wiki__rail-bar {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-bar {
         grid-column: 1 / -1;
         height: 2px;
         margin-top: 5px;
@@ -10381,7 +10393,7 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .dsh-llm-wiki__rail-bar i {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-bar i {
         display: block;
         height: 100%;
         border-radius: 1px;
@@ -10391,14 +10403,14 @@ window.__ModuleLoader__.load({
 
       /* ---------- 工具条 ---------- */
 
-      .dsh-llm-wiki__toolbar {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__toolbar {
         display: flex;
         align-items: center;
         gap: 8px;
         flex: none;
       }
 
-      .dsh-llm-wiki__search {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__search {
         flex: 1 1 auto;
         min-width: 0;
         font: inherit;
@@ -10411,16 +10423,16 @@ window.__ModuleLoader__.load({
         transition: border-color 120ms ease, background-color 120ms ease;
       }
 
-      .dsh-llm-wiki__search::placeholder {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__search::placeholder {
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__search:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__search:focus-visible {
         outline: none;
         border-color: var(--dsw-alias-brand-primary);
       }
 
-      .dsh-llm-wiki__segmented {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__segmented {
         display: inline-flex;
         flex: none;
         gap: 2px;
@@ -10430,7 +10442,7 @@ window.__ModuleLoader__.load({
         background: var(--atlas-surface);
       }
 
-      .dsh-llm-wiki__segmented button {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__segmented button {
         appearance: none;
         border: 0;
         border-radius: 5px;
@@ -10443,24 +10455,24 @@ window.__ModuleLoader__.load({
         transition: background-color 120ms ease, color 120ms ease;
       }
 
-      .dsh-llm-wiki__segmented button:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__segmented button:hover {
         color: var(--dsw-alias-label-primary);
       }
 
-      .dsh-llm-wiki__segmented button.is-active {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__segmented button.is-active {
         background: var(--atlas-tint);
         color: var(--dsw-alias-brand-primary);
         font-weight: 600;
       }
 
-      .dsh-llm-wiki__segmented button:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__segmented button:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         outline-offset: -2px;
       }
 
       /* 进度筛选：无边框，靠字重与颜色区分选中 */
 
-      .dsh-llm-wiki__filters {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__filters {
         display: flex;
         flex-wrap: wrap;
         gap: 12px;
@@ -10468,7 +10480,7 @@ window.__ModuleLoader__.load({
         font-size: 11px;
       }
 
-      .dsh-llm-wiki__filter {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__filter {
         appearance: none;
         border: 0;
         border-bottom: 2px solid transparent;
@@ -10481,31 +10493,31 @@ window.__ModuleLoader__.load({
         transition: color 120ms ease;
       }
 
-      .dsh-llm-wiki__filter:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__filter:hover {
         color: var(--dsw-alias-label-primary);
       }
 
-      .dsh-llm-wiki__filter.is-active {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__filter.is-active {
         color: var(--dsw-alias-brand-primary);
         font-weight: 600;
         border-bottom-color: currentColor;
       }
 
-      .dsh-llm-wiki__filter[data-filter='mastered'].is-active {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__filter[data-filter='mastered'].is-active {
         color: var(--atlas-ok);
       }
 
-      .dsh-llm-wiki__filter[data-filter='reviewing'].is-active {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__filter[data-filter='reviewing'].is-active {
         color: var(--atlas-warn);
       }
 
-      .dsh-llm-wiki__filter:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__filter:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         outline-offset: 2px;
         border-radius: 3px;
       }
 
-      .dsh-llm-wiki__filter-count {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__filter-count {
         margin-left: 4px;
         font-variant-numeric: tabular-nums;
         opacity: 0.6;
@@ -10513,7 +10525,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 卡片列表（知识库中栏） ---------- */
 
-      .dsh-llm-wiki__cards {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__cards {
         list-style: none;
         margin: 0;
         padding: 0;
@@ -10522,7 +10534,7 @@ window.__ModuleLoader__.load({
         gap: 7px;
       }
 
-      .dsh-llm-wiki__card-item {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__card-item {
         display: flex;
         align-items: flex-start;
         gap: 8px;
@@ -10539,23 +10551,23 @@ window.__ModuleLoader__.load({
         transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
       }
 
-      .dsh-llm-wiki__card-item:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__card-item:hover {
         border-color: var(--atlas-border-strong);
         box-shadow: var(--atlas-shadow-card);
       }
 
-      .dsh-llm-wiki__card-item.is-selected {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__card-item.is-selected {
         background: var(--atlas-card);
         border-color: var(--atlas-accent);
         box-shadow: 0 0 0 2px color-mix(in srgb, var(--atlas-accent) 16%, transparent), var(--atlas-shadow-card);
       }
 
-      .dsh-llm-wiki__card-item:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__card-item:focus-visible {
         outline: 2px solid var(--atlas-accent);
         outline-offset: 1px;
       }
 
-      .dsh-llm-wiki__card-text {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__card-text {
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -10563,14 +10575,14 @@ window.__ModuleLoader__.load({
         flex: 1 1 auto;
       }
 
-      .atlas-vault-card__top {
+      :where(.dsh-llm-wiki) .atlas-vault-card__top {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
       }
 
-      .dsh-llm-wiki__card-title {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__card-title {
         font-size: 13px;
         font-weight: 500;
         color: var(--atlas-ink);
@@ -10579,12 +10591,12 @@ window.__ModuleLoader__.load({
         white-space: nowrap;
       }
 
-      .dsh-llm-wiki__card-item.is-selected .dsh-llm-wiki__card-title {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__card-item.is-selected .dsh-llm-wiki__card-title {
         font-weight: 600;
         color: var(--atlas-accent-strong);
       }
 
-      .atlas-vault-card__excerpt {
+      :where(.dsh-llm-wiki) .atlas-vault-card__excerpt {
         font-size: 11.5px;
         line-height: 1.5;
         color: var(--atlas-muted);
@@ -10594,7 +10606,7 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .dsh-llm-wiki__card-sub {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__card-sub {
         font-size: 11px;
         color: var(--atlas-muted);
         overflow: hidden;
@@ -10604,24 +10616,24 @@ window.__ModuleLoader__.load({
 
       /* 状态点：只有 6px 的实心圆，不写文字 */
 
-      .dsh-llm-wiki__status-dot {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__status-dot {
         flex: none;
         width: 6px;
         height: 6px;
         border-radius: 50%;
       }
 
-      .dsh-llm-wiki__status-dot.is-reviewing {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__status-dot.is-reviewing {
         background: var(--dsw-alias-state-warn-primary);
       }
 
-      .dsh-llm-wiki__status-dot.is-mastered {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__status-dot.is-mastered {
         background: var(--dsw-alias-state-success-primary);
       }
 
       /* ---------- 分页 ---------- */
 
-      .dsh-llm-wiki__pager {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__pager {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -10630,7 +10642,7 @@ window.__ModuleLoader__.load({
         padding-top: 4px;
       }
 
-      .dsh-llm-wiki__ghost {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ghost {
         appearance: none;
         border: 0;
         background: transparent;
@@ -10643,22 +10655,22 @@ window.__ModuleLoader__.load({
         transition: background-color 120ms ease, color 120ms ease;
       }
 
-      .dsh-llm-wiki__ghost:hover:not(:disabled) {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ghost:hover:not(:disabled) {
         background: var(--dsw-alias-bg-layer-1);
         color: var(--dsw-alias-label-primary);
       }
 
-      .dsh-llm-wiki__ghost:disabled {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ghost:disabled {
         opacity: 0.35;
         cursor: default;
       }
 
-      .dsh-llm-wiki__ghost:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ghost:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         outline-offset: 1px;
       }
 
-      .dsh-llm-wiki__row-count {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__row-count {
         font-size: 11px;
         color: var(--dsw-alias-label-secondary);
         font-variant-numeric: tabular-nums;
@@ -10666,7 +10678,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 知识地图 ---------- */
 
-      .dsh-llm-wiki__map {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map {
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -10674,56 +10686,56 @@ window.__ModuleLoader__.load({
         min-height: 0;
       }
 
-      .dsh-llm-wiki__map-canvas {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-canvas {
         display: block;
         width: 100%;
         height: auto;
         flex: none;
       }
 
-      .dsh-llm-wiki__map-edge {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-edge {
         stroke: var(--dsw-alias-border-l2);
         stroke-width: 1;
         opacity: 0.5;
         transition: opacity 120ms ease, stroke 120ms ease;
       }
 
-      .dsh-llm-wiki__map-edge.is-active {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-edge.is-active {
         stroke: var(--dsw-alias-brand-primary);
         stroke-width: 1.5;
         opacity: 0.95;
       }
 
-      .dsh-llm-wiki__map-node {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-node {
         cursor: pointer;
         transition: opacity 120ms ease;
       }
 
-      .dsh-llm-wiki__map-node.is-dim {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-node.is-dim {
         opacity: 0.3;
       }
 
-      .dsh-llm-wiki__map-dot {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-dot {
         fill: var(--cat, var(--dsw-alias-label-secondary));
         stroke: none;
         transition: r 120ms ease;
       }
 
-      .dsh-llm-wiki__map-node.is-selected .dsh-llm-wiki__map-dot {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-node.is-selected .dsh-llm-wiki__map-dot {
         stroke: var(--dsw-alias-bg-base);
         stroke-width: 2;
       }
 
-      .dsh-llm-wiki__map-node:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-node:focus-visible {
         outline: none;
       }
 
-      .dsh-llm-wiki__map-node:focus-visible .dsh-llm-wiki__map-dot {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-node:focus-visible .dsh-llm-wiki__map-dot {
         stroke: var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         stroke-width: 3;
       }
 
-      .dsh-llm-wiki__map-label {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-label {
         font-size: 11.5px;
         fill: var(--dsw-alias-label-primary);
         paint-order: stroke;
@@ -10733,13 +10745,13 @@ window.__ModuleLoader__.load({
         pointer-events: none;
       }
 
-      .dsh-llm-wiki__map-node.is-selected .dsh-llm-wiki__map-label {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-node.is-selected .dsh-llm-wiki__map-label {
         fill: var(--dsw-alias-label-primary);
         font-weight: 600;
         font-size: 12px;
       }
 
-      .dsh-llm-wiki__map-legend {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-legend {
         display: flex;
         flex-wrap: wrap;
         gap: 12px;
@@ -10748,13 +10760,13 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__map-legend-item {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-legend-item {
         display: inline-flex;
         align-items: center;
         gap: 5px;
       }
 
-      .dsh-llm-wiki__map-legend-item i {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__map-legend-item i {
         width: 6px;
         height: 6px;
         border-radius: 50%;
@@ -10788,7 +10800,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 路线列表样式 ---------- */
 
-      .dsh-llm-wiki__route {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route {
         list-style: none;
         margin: 0;
         padding: 0 0 0 18px;
@@ -10799,7 +10811,7 @@ window.__ModuleLoader__.load({
         overflow: auto;
       }
 
-      .dsh-llm-wiki__route::before {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route::before {
         content: '';
         position: absolute;
         left: 3px;
@@ -10809,11 +10821,11 @@ window.__ModuleLoader__.load({
         background: var(--dsw-alias-border-l1);
       }
 
-      .dsh-llm-wiki__route-item {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route-item {
         position: relative;
       }
 
-      .dsh-llm-wiki__route-item::before {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route-item::before {
         content: '';
         position: absolute;
         left: -15px;
@@ -10825,7 +10837,7 @@ window.__ModuleLoader__.load({
         background: color-mix(in srgb, var(--module-accent) 82%, var(--dsw-alias-bg-base));
       }
 
-      .dsh-llm-wiki__route-button {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route-button {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
         gap: 1px 10px;
@@ -10842,22 +10854,22 @@ window.__ModuleLoader__.load({
         transition: background-color 120ms ease;
       }
 
-      .dsh-llm-wiki__route-button:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route-button:hover {
         background: var(--dsw-alias-bg-layer-2);
         border-color: var(--dsw-alias-brand-primary);
         border-left-color: var(--module-accent, var(--dsw-alias-brand-primary));
       }
 
-      .dsh-llm-wiki__route-button:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route-button:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         outline-offset: -2px;
       }
 
-      .dsh-llm-wiki__route-item.is-active .dsh-llm-wiki__route-button {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route-item.is-active .dsh-llm-wiki__route-button {
         background: var(--dsw-alias-bg-layer-2);
       }
 
-      .dsh-llm-wiki__route-title {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route-title {
         font-size: 13px;
         font-weight: 600;
         overflow: hidden;
@@ -10865,13 +10877,13 @@ window.__ModuleLoader__.load({
         white-space: nowrap;
       }
 
-      .dsh-llm-wiki__route-meta {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route-meta {
         grid-column: 1;
         font-size: 11px;
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__route-bar {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route-bar {
         grid-column: 1 / -1;
         height: 2px;
         margin-top: 6px;
@@ -10880,7 +10892,7 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .dsh-llm-wiki__route-bar i {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__route-bar i {
         display: block;
         height: 100%;
         border-radius: 1px;
@@ -10890,7 +10902,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 详情（浮起精读纸面） ---------- */
 
-      .dsh-llm-wiki__detail {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__detail {
         display: flex;
         flex-direction: column;
         gap: 20px;
@@ -10904,7 +10916,7 @@ window.__ModuleLoader__.load({
         margin: 0 auto;
       }
 
-      .dsh-llm-wiki__detail-head {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__detail-head {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -10913,7 +10925,7 @@ window.__ModuleLoader__.load({
         border-bottom: 1px solid var(--atlas-border);
       }
 
-      .dsh-llm-wiki__eyebrow {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__eyebrow {
         flex-basis: 100%;
         font-size: 11px;
         font-weight: 600;
@@ -10922,7 +10934,7 @@ window.__ModuleLoader__.load({
         color: var(--atlas-accent);
       }
 
-      .dsh-llm-wiki__detail-title {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__detail-title {
         margin: 0;
         flex-basis: 100%;
         font-size: 20px;
@@ -10934,7 +10946,7 @@ window.__ModuleLoader__.load({
 
       /* 引题：卡片标题下第一行，比正文重一档 */
 
-      .dsh-llm-wiki__lead {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__lead {
         margin: 0;
         font-size: 14px;
         font-weight: 500;
@@ -10942,7 +10954,7 @@ window.__ModuleLoader__.load({
 
       /* 结论块：短答，左侧品牌色竖条 */
 
-      .dsh-llm-wiki__summary {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__summary {
         margin: 0;
         padding: 12px 14px;
         border-left: 3px solid var(--dsw-alias-brand-primary);
@@ -10952,13 +10964,13 @@ window.__ModuleLoader__.load({
         line-height: 1.7;
       }
 
-      .dsh-llm-wiki__prose {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__prose {
         display: flex;
         flex-direction: column;
         gap: 8px;
       }
 
-      .dsh-llm-wiki__prose p {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__prose p {
         margin: 0;
         font-size: 13px;
         line-height: 1.75;
@@ -10966,23 +10978,23 @@ window.__ModuleLoader__.load({
 
       /* 提词器：只放大答案，其余元信息在聚焦视图里根本不渲染 */
 
-      .dsh-llm-wiki__prose.is-large p {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__prose.is-large p {
         font-size: 18px;
         line-height: 1.85;
       }
 
-      .dsh-llm-wiki__detail.is-focus {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__detail.is-focus {
         gap: 22px;
       }
 
-      .dsh-llm-wiki__detail-head .dsh-llm-wiki__icon-button {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__detail-head .dsh-llm-wiki__icon-button {
         margin-left: auto;
         align-self: center;
       }
 
       /* 附注：项目证据，用细左线表示"补充材料" */
 
-      .dsh-llm-wiki__note {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__note {
         margin: 0;
         padding-left: 12px;
         border-left: 1px solid var(--dsw-alias-border-l1);
@@ -10992,7 +11004,7 @@ window.__ModuleLoader__.load({
 
       /* 红线块：表达边界 */
 
-      .dsh-llm-wiki__callout {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__callout {
         margin: 0;
         padding: 10px 12px;
         border-left: 2px solid var(--atlas-warn);
@@ -11004,7 +11016,7 @@ window.__ModuleLoader__.load({
 
       /* 表达结构：一行流程，靠箭头自证 */
 
-      .dsh-llm-wiki__flow {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__flow {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -11014,17 +11026,17 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__flow-arrow {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__flow-arrow {
         opacity: 0.45;
       }
 
-      .dsh-llm-wiki__group-block {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__group-block {
         display: flex;
         flex-direction: column;
         gap: 6px;
       }
 
-      .dsh-llm-wiki__label {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__label {
         margin: 0;
         font-size: 11px;
         font-weight: 500;
@@ -11032,19 +11044,19 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__block-count {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__block-count {
         margin-left: 6px;
         font-variant-numeric: tabular-nums;
         letter-spacing: 0;
       }
 
-      .dsh-llm-wiki__hint {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__hint {
         margin: 0;
         font-size: 11px;
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__nav {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__nav {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -11053,7 +11065,7 @@ window.__ModuleLoader__.load({
         border-top: 1px solid var(--dsw-alias-border-l1);
       }
 
-      .dsh-llm-wiki__source {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__source {
         margin: 0;
         font-size: 11px;
         color: var(--dsw-alias-label-secondary);
@@ -11063,13 +11075,13 @@ window.__ModuleLoader__.load({
 
       /* ---------- chips ---------- */
 
-      .dsh-llm-wiki__chips {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__chips {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
       }
 
-      .dsh-llm-wiki__chip {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__chip {
         display: inline-flex;
         align-items: center;
         font-size: 11px;
@@ -11080,7 +11092,7 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__chip.is-action {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__chip.is-action {
         font: inherit;
         font-size: 11px;
         background: var(--atlas-surface);
@@ -11090,18 +11102,18 @@ window.__ModuleLoader__.load({
         transition: box-shadow 120ms ease, color 120ms ease, background-color 120ms ease;
       }
 
-      .dsh-llm-wiki__chip.is-action:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__chip.is-action:hover {
         background: var(--atlas-tint);
         box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary);
         color: var(--dsw-alias-brand-primary);
       }
 
-      .dsh-llm-wiki__chip.is-action:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__chip.is-action:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         outline-offset: 1px;
       }
 
-      .dsh-llm-wiki__chip.is-warn {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__chip.is-warn {
         box-shadow: inset 0 0 0 1px var(--dsw-alias-state-warn-primary);
         color: var(--dsw-alias-state-warn-primary);
         background: transparent;
@@ -11109,19 +11121,19 @@ window.__ModuleLoader__.load({
 
       /* ---------- 分模块折叠 ---------- */
 
-      .dsh-llm-wiki__groups {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__groups {
         display: flex;
         flex-direction: column;
         gap: 2px;
       }
 
-      .dsh-llm-wiki__group {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__group {
         display: flex;
         flex-direction: column;
         gap: 6px;
       }
 
-      .dsh-llm-wiki__group-head {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__group-head {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -11137,17 +11149,17 @@ window.__ModuleLoader__.load({
         transition: color 120ms ease;
       }
 
-      .dsh-llm-wiki__group-head:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__group-head:hover {
         color: var(--dsw-alias-label-primary);
       }
 
-      .dsh-llm-wiki__group-head:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__group-head:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         outline-offset: 2px;
         border-radius: 4px;
       }
 
-      .dsh-llm-wiki__group-label {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__group-label {
         flex: 1 1 auto;
         min-width: 0;
         overflow: hidden;
@@ -11155,7 +11167,7 @@ window.__ModuleLoader__.load({
         white-space: nowrap;
       }
 
-      .dsh-llm-wiki__chevron {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__chevron {
         flex: none;
         width: 10px;
         text-align: center;
@@ -11163,7 +11175,7 @@ window.__ModuleLoader__.load({
         opacity: 0.7;
       }
 
-      .dsh-llm-wiki__swatch {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__swatch {
         flex: none;
         width: 6px;
         height: 6px;
@@ -11172,7 +11184,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 状态 ---------- */
 
-      .dsh-llm-wiki__state {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__state {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -11180,34 +11192,34 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__state.is-error {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__state.is-error {
         flex-direction: column;
         align-items: flex-start;
         gap: 6px;
         color: var(--dsw-alias-label-primary);
       }
 
-      .dsh-llm-wiki__state-message {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__state-message {
         font-family: var(--ds-font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
         font-size: 12px;
         color: var(--dsw-alias-state-error-primary);
         word-break: break-word;
       }
 
-      .dsh-llm-wiki__state-hint {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__state-hint {
         margin: 0;
         font-size: 11px;
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__empty {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__empty {
         margin: 0;
         padding: 8px 0;
         font-size: 12px;
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__spinner {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__spinner {
         width: 12px;
         height: 12px;
         border-radius: 50%;
@@ -11223,11 +11235,11 @@ window.__ModuleLoader__.load({
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .dsh-llm-wiki__spinner {
+        :where(.dsh-llm-wiki) .dsh-llm-wiki__spinner {
           animation-duration: 2s;
         }
 
-        .dsh-llm-wiki__ring-fill,
+        :where(.dsh-llm-wiki) .dsh-llm-wiki__ring-fill,:where(.dsh-llm-wiki)
         .dsh-llm-wiki__rail-bar i {
           transition: none;
         }
@@ -11235,39 +11247,39 @@ window.__ModuleLoader__.load({
 
       /* ---------- 评测 ---------- */
 
-      .dsh-llm-wiki__eval {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__eval {
         display: flex;
         align-items: center;
         gap: 10px;
         font-size: 12px;
       }
 
-      .dsh-llm-wiki__eval-status {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__eval-status {
         display: inline-flex;
         align-items: center;
         gap: 6px;
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__dot {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__dot {
         width: 7px;
         height: 7px;
         border-radius: 50%;
         background: var(--dsw-alias-state-idle-primary);
       }
 
-      .dsh-llm-wiki__eval-status.is-online .dsh-llm-wiki__dot {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__eval-status.is-online .dsh-llm-wiki__dot {
         background: var(--dsw-alias-state-success-primary);
       }
 
-      .dsh-llm-wiki__eval-port {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__eval-port {
         color: var(--dsw-alias-label-secondary);
         font-variant-numeric: tabular-nums;
       }
 
       /* ---------- 保存失败提示 ---------- */
 
-      .dsh-llm-wiki__banner {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__banner {
         flex: none;
         display: flex;
         align-items: center;
@@ -11279,7 +11291,7 @@ window.__ModuleLoader__.load({
         background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
       }
 
-      .dsh-llm-wiki__banner code {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__banner code {
         font-family: var(--ds-font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
         word-break: break-word;
       }
@@ -11287,41 +11299,41 @@ window.__ModuleLoader__.load({
       /* ---------- 窄屏回退 ---------- */
 
       @media (max-width: 860px) {
-        .dsh-llm-wiki__panes {
+        :where(.dsh-llm-wiki) .dsh-llm-wiki__panes {
           grid-template-columns: minmax(0, 1fr) !important;
           height: auto;
         }
 
-        .dsh-llm-wiki__divider,
+        :where(.dsh-llm-wiki) .dsh-llm-wiki__divider,:where(.dsh-llm-wiki)
         .dsh-llm-wiki__pane-handle {
           display: none;
         }
 
-        .dsh-llm-wiki__rail {
+        :where(.dsh-llm-wiki) .dsh-llm-wiki__rail {
           flex-direction: row;
           flex-wrap: wrap;
           gap: 4px;
         }
 
-        .dsh-llm-wiki__rail-item {
+        :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-item {
           width: auto;
         }
 
-        .dsh-llm-wiki__rail-bar {
+        :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-bar {
           display: none;
         }
       }
 
       /* ---------- 选区浮层 ---------- */
 
-      .dsh-llm-wiki__selection-layer {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__selection-layer {
         position: absolute;
         inset: 0;
         z-index: 30;
         pointer-events: none;
       }
 
-      .dsh-llm-wiki__selection {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__selection {
         position: absolute;
         display: flex;
         align-items: center;
@@ -11335,11 +11347,11 @@ window.__ModuleLoader__.load({
         pointer-events: auto;
       }
 
-      .dsh-llm-wiki__selection.is-below {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__selection.is-below {
         transform: translate(-50%, 0);
       }
 
-      .dsh-llm-wiki__selection button {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__selection button {
         appearance: none;
         border: 0;
         border-radius: 5px;
@@ -11352,23 +11364,23 @@ window.__ModuleLoader__.load({
         transition: background-color 120ms ease, color 120ms ease;
       }
 
-      .dsh-llm-wiki__selection button:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__selection button:hover {
         background: var(--atlas-tint);
         color: var(--dsw-alias-brand-primary);
       }
 
-      .dsh-llm-wiki__selection button:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__selection button:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         outline-offset: -2px;
       }
 
       /* ---------- 就地改写 ---------- */
 
-      .dsh-llm-wiki__editable {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__editable {
         position: relative;
       }
 
-      .dsh-llm-wiki__edit-tools {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__edit-tools {
         position: absolute;
         top: -2px;
         right: 0;
@@ -11379,19 +11391,19 @@ window.__ModuleLoader__.load({
         transition: opacity 120ms ease;
       }
 
-      .dsh-llm-wiki__editable:hover > .dsh-llm-wiki__edit-tools,
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__editable:hover > .dsh-llm-wiki__edit-tools,:where(.dsh-llm-wiki)
       .dsh-llm-wiki__editable:focus-within > .dsh-llm-wiki__edit-tools {
         opacity: 1;
       }
 
-      .dsh-llm-wiki__edited-dot {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__edited-dot {
         width: 5px;
         height: 5px;
         border-radius: 50%;
         background: var(--dsw-alias-brand-primary);
       }
 
-      .dsh-llm-wiki__editor {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__editor {
         display: block;
         width: 100%;
         box-sizing: border-box;
@@ -11406,18 +11418,18 @@ window.__ModuleLoader__.load({
         resize: vertical;
       }
 
-      .dsh-llm-wiki__editor:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__editor:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
         outline-offset: 1px;
       }
 
-      .dsh-llm-wiki__editor-actions {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__editor-actions {
         display: flex;
         gap: 6px;
         margin-top: 6px;
       }
 
-      .dsh-llm-wiki__history {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__history {
         display: flex;
         flex-direction: column;
         gap: 1px;
@@ -11428,7 +11440,7 @@ window.__ModuleLoader__.load({
         background: var(--dsw-alias-bg-overlay);
       }
 
-      .dsh-llm-wiki__history-row {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__history-row {
         display: grid;
         grid-template-columns: 48px minmax(0, 1fr);
         gap: 8px;
@@ -11444,16 +11456,16 @@ window.__ModuleLoader__.load({
         cursor: pointer;
       }
 
-      .dsh-llm-wiki__history-row:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__history-row:hover {
         background: var(--atlas-tint);
         color: var(--dsw-alias-label-primary);
       }
 
-      .dsh-llm-wiki__history-label {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__history-label {
         font-variant-numeric: tabular-nums;
       }
 
-      .dsh-llm-wiki__history-text {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__history-text {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -11461,7 +11473,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 就地问答 ---------- */
 
-      .dsh-llm-wiki__ask {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask {
         position: sticky;
         bottom: 0;
         z-index: 10;
@@ -11477,27 +11489,27 @@ window.__ModuleLoader__.load({
         box-shadow: 0 -6px 24px color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent);
       }
 
-      .dsh-llm-wiki__ask-head {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-head {
         display: flex;
         align-items: center;
         gap: 8px;
       }
 
-      .dsh-llm-wiki__ask-actions {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-actions {
         display: flex;
         align-items: center;
         gap: 4px;
         margin-left: auto;
       }
 
-      .dsh-llm-wiki__ask-error {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-error {
         font-size: 11px;
         color: var(--dsw-alias-state-error-primary);
       }
 
       /* ---------- 面板内的输入区 ---------- */
 
-      .dsh-llm-wiki__ask-quote {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-quote {
         margin: 0;
         padding-left: 10px;
         border-left: 2px solid var(--atlas-line);
@@ -11509,13 +11521,13 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .dsh-llm-wiki__ask-row {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-row {
         display: flex;
         align-items: center;
         gap: 6px;
       }
 
-      .dsh-llm-wiki__ask-input {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-input {
         flex: 1 1 auto;
         min-width: 0;
         font: inherit;
@@ -11527,28 +11539,28 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-primary);
       }
 
-      .dsh-llm-wiki__ask-input::placeholder {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-input::placeholder {
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__ask-input:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-input:focus-visible {
         outline: none;
         border-color: var(--dsw-alias-brand-primary);
       }
 
-      .dsh-llm-wiki__ask-answer {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-answer {
         font-size: 13px;
         line-height: 1.75;
         max-height: 34vh;
         overflow: auto;
       }
 
-      .dsh-llm-wiki__ask-answer p {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-answer p {
         margin: 0;
         white-space: pre-wrap;
       }
 
-      .dsh-llm-wiki__ask-reset {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__ask-reset {
         position: absolute;
         top: 10px;
         right: 36px;
@@ -11556,13 +11568,13 @@ window.__ModuleLoader__.load({
 
       /* ---------- 正文章节 ---------- */
 
-      .dsh-llm-wiki__detail-body {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__detail-body {
         display: flex;
         flex-direction: column;
         gap: 22px;
       }
 
-      .dsh-llm-wiki__section {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__section {
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -11570,12 +11582,12 @@ window.__ModuleLoader__.load({
 
       /* 章节之间用一条细线隔开，标题负责说清这段是什么 */
 
-      .dsh-llm-wiki__section + .dsh-llm-wiki__section {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__section + .dsh-llm-wiki__section {
         padding-top: 20px;
         border-top: 1px solid var(--atlas-line);
       }
 
-      .dsh-llm-wiki__section > .dsh-llm-wiki__label {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__section > .dsh-llm-wiki__label {
         font-weight: 600;
         letter-spacing: 0.08em;
         text-transform: none;
@@ -11583,7 +11595,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 顶栏全库搜索 ---------- */
 
-      .dsh-llm-wiki__search-slot {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__search-slot {
         flex: 1 1 240px;
         display: flex;
         justify-content: flex-end;
@@ -11591,20 +11603,20 @@ window.__ModuleLoader__.load({
         max-width: 360px;
       }
 
-      .dsh-llm-wiki__search.is-header {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__search.is-header {
         height: 28px;
         font-size: 12px;
       }
 
       /* ---------- 分区树 ---------- */
 
-      .dsh-llm-wiki__rail.is-tree {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail.is-tree {
         gap: 0;
         padding: 8px 6px 16px;
         overflow-y: auto;
       }
 
-      .dsh-llm-wiki__tree,
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tree,:where(.dsh-llm-wiki)
       .dsh-llm-wiki__tree-list {
         list-style: none;
         display: flex;
@@ -11614,33 +11626,33 @@ window.__ModuleLoader__.load({
         padding: 0;
       }
 
-      .dsh-llm-wiki__tree-list {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tree-list {
         padding-left: 10px;
       }
 
-      .dsh-llm-wiki__tree-list.is-special {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tree-list.is-special {
         padding-left: 14px;
         margin: 2px 0 4px;
         border-left: 1px dashed var(--atlas-line);
       }
 
-      .dsh-llm-wiki__tree-node {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tree-node {
         display: flex;
         flex-direction: column;
       }
 
-      .dsh-llm-wiki__tree-row {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tree-row {
         display: flex;
         align-items: center;
         gap: 2px;
       }
 
-      .dsh-llm-wiki__tree-row > .dsh-llm-wiki__rail-item {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tree-row > .dsh-llm-wiki__rail-item {
         flex: 1;
         min-width: 0;
       }
 
-      .dsh-llm-wiki__tree-label {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tree-label {
         flex: 1;
         min-width: 0;
         overflow: hidden;
@@ -11649,24 +11661,24 @@ window.__ModuleLoader__.load({
         text-align: left;
       }
 
-      .dsh-llm-wiki__rail-item.is-child {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-item.is-child {
         font-size: 12px;
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__rail-item.is-special {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-item.is-special {
         font-size: 12px;
         color: var(--dsw-alias-label-secondary);
         font-style: normal;
       }
 
-      .dsh-llm-wiki__rail-item.is-special.is-active,
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__rail-item.is-special.is-active,:where(.dsh-llm-wiki)
       .dsh-llm-wiki__rail-item.is-child.is-active {
         color: var(--dsw-alias-brand-primary);
         background: var(--atlas-tint);
       }
 
-      .dsh-llm-wiki__tree-toggle {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tree-toggle {
         flex: none;
         width: 18px;
         height: 22px;
@@ -11680,49 +11692,49 @@ window.__ModuleLoader__.load({
         cursor: pointer;
       }
 
-      .dsh-llm-wiki__tree-toggle:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tree-toggle:hover {
         background: var(--atlas-tint);
         color: var(--dsw-alias-brand-primary);
       }
 
-      .dsh-llm-wiki__tree-toggle:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__tree-toggle:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color);
         outline-offset: 1px;
       }
 
       /* ---------- 消化状态徽章 ---------- */
 
-      .dsh-llm-wiki__digest-badge {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__digest-badge {
         flex: none;
         font-size: 12px;
         line-height: 1;
         opacity: 0.9;
       }
 
-      .dsh-llm-wiki__digest-badge.is-ingested {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__digest-badge.is-ingested {
         filter: saturate(0.6);
       }
 
-      .dsh-llm-wiki__digest-badge.is-linked {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__digest-badge.is-linked {
         filter: none;
       }
 
-      .dsh-llm-wiki__digest-badge.is-practiced {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__digest-badge.is-practiced {
         filter: none;
       }
 
-      .dsh-llm-wiki__card-item.has-meta .dsh-llm-wiki__card-sub {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__card-item.has-meta .dsh-llm-wiki__card-sub {
         white-space: normal;
       }
 
-      .dsh-llm-wiki__column.is-full {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__column.is-full {
         grid-column: 3;
         min-width: 0;
       }
 
       /* ---------- Markdown 正文 ---------- */
 
-      .dsh-llm-wiki__markdown {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__markdown {
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -11730,31 +11742,31 @@ window.__ModuleLoader__.load({
         word-break: break-word;
       }
 
-      .dsh-llm-wiki__md-p {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-p {
         margin: 0;
       }
 
-      .dsh-llm-wiki__md-h {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-h {
         margin: 6px 0 0;
         font-weight: 600;
         line-height: 1.35;
       }
 
-      .dsh-llm-wiki__md-h.is-h1 {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-h.is-h1 {
         font-size: 17px;
       }
 
-      .dsh-llm-wiki__md-h.is-h2 {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-h.is-h2 {
         font-size: 15px;
       }
 
-      .dsh-llm-wiki__md-h.is-h3,
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-h.is-h3,:where(.dsh-llm-wiki)
       .dsh-llm-wiki__md-h.is-h4 {
         font-size: 13px;
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__md-list {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-list {
         margin: 0;
         padding-left: 20px;
         display: flex;
@@ -11762,12 +11774,12 @@ window.__ModuleLoader__.load({
         gap: 4px;
       }
 
-      .dsh-llm-wiki__md-check {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-check {
         margin-right: 6px;
         color: var(--atlas-ok);
       }
 
-      .dsh-llm-wiki__md-pre {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-pre {
         margin: 0;
         padding: 10px 12px;
         border: 1px solid var(--atlas-line);
@@ -11778,29 +11790,29 @@ window.__ModuleLoader__.load({
         line-height: 1.5;
       }
 
-      .dsh-llm-wiki__md-code {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-code {
         padding: 1px 4px;
         border-radius: 4px;
         background: var(--atlas-tint);
         font-size: 12px;
       }
 
-      .dsh-llm-wiki__md-pre .dsh-llm-wiki__md-code {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-pre .dsh-llm-wiki__md-code {
         padding: 0;
         background: transparent;
       }
 
-      .dsh-llm-wiki__md-table-wrap {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-table-wrap {
         overflow-x: auto;
       }
 
-      .dsh-llm-wiki__md-table {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-table {
         border-collapse: collapse;
         font-size: 12px;
         min-width: 100%;
       }
 
-      .dsh-llm-wiki__md-table th,
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-table th,:where(.dsh-llm-wiki)
       .dsh-llm-wiki__md-table td {
         padding: 6px 10px;
         border-bottom: 1px solid var(--atlas-line);
@@ -11808,35 +11820,35 @@ window.__ModuleLoader__.load({
         vertical-align: top;
       }
 
-      .dsh-llm-wiki__md-table th {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-table th {
         font-weight: 600;
         color: var(--dsw-alias-label-secondary);
         white-space: nowrap;
       }
 
-      .dsh-llm-wiki__md-quote {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-quote {
         margin: 0;
         padding: 4px 0 4px 12px;
         border-left: 2px solid var(--atlas-line);
         color: var(--dsw-alias-label-secondary);
       }
 
-      .dsh-llm-wiki__md-hr {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-hr {
         margin: 4px 0;
         border: none;
         border-top: 1px solid var(--atlas-line);
       }
 
-      .dsh-llm-wiki__md-link {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-link {
         color: var(--dsw-alias-brand-primary);
         text-decoration: none;
       }
 
-      .dsh-llm-wiki__md-link:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-link:hover {
         text-decoration: underline;
       }
 
-      .dsh-llm-wiki__wikilink {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__wikilink {
         display: inline;
         padding: 0 2px;
         border: none;
@@ -11847,16 +11859,16 @@ window.__ModuleLoader__.load({
         cursor: pointer;
       }
 
-      .dsh-llm-wiki__wikilink:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__wikilink:hover {
         background: var(--atlas-tint-2);
       }
 
-      .dsh-llm-wiki__wikilink:focus-visible {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__wikilink:focus-visible {
         outline: 2px solid var(--dsw-focus-ring-color);
         outline-offset: 1px;
       }
 
-      .dsh-llm-wiki__wikilink.is-missing {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__wikilink.is-missing {
         color: var(--dsw-alias-label-secondary);
         background: transparent;
         cursor: help;
@@ -11865,7 +11877,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 详情操作区 ---------- */
 
-      .dsh-llm-wiki__detail-actions {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__detail-actions {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -11875,7 +11887,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 评测徽章 ---------- */
 
-      .dsh-llm-wiki__eval-badge {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__eval-badge {
         flex: none;
         padding: 2px 8px;
         border: 1px solid var(--atlas-line);
@@ -11886,13 +11898,13 @@ window.__ModuleLoader__.load({
         white-space: nowrap;
       }
 
-      .dsh-llm-wiki__eval-badge.is-online {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__eval-badge.is-online {
         color: var(--atlas-ok);
         border-color: color-mix(in srgb, var(--atlas-ok) 40%, transparent);
         background: var(--atlas-ok-tint);
       }
 
-      .dsh-llm-wiki__banner.is-warn {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__banner.is-warn {
         color: var(--atlas-warn);
         border-color: color-mix(in srgb, var(--atlas-warn) 40%, transparent);
         background: var(--atlas-warn-tint);
@@ -11900,7 +11912,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 知识库快捷入口与列表工具条 ---------- */
 
-      .atlas-rail-shortcuts {
+      :where(.dsh-llm-wiki) .atlas-rail-shortcuts {
         display: flex;
         flex-direction: column;
         gap: 5px;
@@ -11909,7 +11921,7 @@ window.__ModuleLoader__.load({
         border-bottom: 1px solid var(--atlas-border);
       }
 
-      .atlas-rail-shortcut {
+      :where(.dsh-llm-wiki) .atlas-rail-shortcut {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -11925,27 +11937,27 @@ window.__ModuleLoader__.load({
         transition: border-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
       }
 
-      .atlas-rail-shortcut > span:first-of-type {
+      :where(.dsh-llm-wiki) .atlas-rail-shortcut > span:first-of-type {
         flex: 1 1 auto;
         text-align: left;
       }
 
-      .atlas-rail-shortcut svg {
+      :where(.dsh-llm-wiki) .atlas-rail-shortcut svg {
         color: var(--atlas-accent);
       }
 
-      .atlas-rail-shortcut:hover {
+      :where(.dsh-llm-wiki) .atlas-rail-shortcut:hover {
         border-color: var(--atlas-border-strong);
         box-shadow: var(--atlas-shadow-card);
       }
 
-      .atlas-rail-shortcut.is-active {
+      :where(.dsh-llm-wiki) .atlas-rail-shortcut.is-active {
         border-color: var(--atlas-accent);
         box-shadow: 0 0 0 2px color-mix(in srgb, var(--atlas-accent) 16%, transparent);
         color: var(--atlas-accent-strong);
       }
 
-      .atlas-list-search {
+      :where(.dsh-llm-wiki) .atlas-list-search {
         position: relative;
         display: flex;
         align-items: center;
@@ -11953,14 +11965,14 @@ window.__ModuleLoader__.load({
         min-width: 0;
       }
 
-      .atlas-list-search__icon {
+      :where(.dsh-llm-wiki) .atlas-list-search__icon {
         position: absolute;
         left: 10px;
         color: var(--atlas-muted);
         pointer-events: none;
       }
 
-      .atlas-list-search__input {
+      :where(.dsh-llm-wiki) .atlas-list-search__input {
         width: 100%;
         height: 32px;
         padding: 0 10px 0 30px;
@@ -11972,24 +11984,24 @@ window.__ModuleLoader__.load({
         transition: border-color 140ms ease, box-shadow 140ms ease;
       }
 
-      .atlas-list-search__input::placeholder {
+      :where(.dsh-llm-wiki) .atlas-list-search__input::placeholder {
         color: var(--atlas-muted);
       }
 
-      .atlas-list-search__input:focus {
+      :where(.dsh-llm-wiki) .atlas-list-search__input:focus {
         outline: none;
         border-color: var(--atlas-accent);
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--atlas-accent) 16%, transparent);
       }
 
-      .atlas-filter-pills {
+      :where(.dsh-llm-wiki) .atlas-filter-pills {
         display: flex;
         flex-wrap: wrap;
         gap: 5px;
         flex: none;
       }
 
-      .atlas-filter-pill {
+      :where(.dsh-llm-wiki) .atlas-filter-pill {
         display: inline-flex;
         align-items: center;
         gap: 4px;
@@ -12003,28 +12015,28 @@ window.__ModuleLoader__.load({
         transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
       }
 
-      .atlas-filter-pill span {
+      :where(.dsh-llm-wiki) .atlas-filter-pill span {
         opacity: 0.65;
         font-variant-numeric: tabular-nums;
       }
 
-      .atlas-filter-pill:hover {
+      :where(.dsh-llm-wiki) .atlas-filter-pill:hover {
         color: var(--atlas-ink);
         border-color: var(--atlas-border-strong);
       }
 
-      .atlas-filter-pill.is-active {
+      :where(.dsh-llm-wiki) .atlas-filter-pill.is-active {
         background: var(--atlas-tint);
         border-color: var(--atlas-accent);
         color: var(--atlas-accent-strong);
         font-weight: 600;
       }
 
-      .atlas-status-bar {
+      :where(.dsh-llm-wiki) .atlas-status-bar {
         flex: none;
       }
 
-      .atlas-inline-chip {
+      :where(.dsh-llm-wiki) .atlas-inline-chip {
         display: inline-flex;
         align-items: center;
         gap: 4px;
@@ -12040,13 +12052,13 @@ window.__ModuleLoader__.load({
         transition: border-color 130ms ease, background-color 130ms ease, color 130ms ease;
       }
 
-      .atlas-inline-chip.is-link:hover {
+      :where(.dsh-llm-wiki) .atlas-inline-chip.is-link:hover {
         border-color: var(--atlas-accent);
         background: var(--atlas-tint);
         color: var(--atlas-accent-strong);
       }
 
-      .atlas-link-reset {
+      :where(.dsh-llm-wiki) .atlas-link-reset {
         appearance: none;
         border: 0;
         background: transparent;
@@ -12059,7 +12071,7 @@ window.__ModuleLoader__.load({
         transition: background-color 130ms ease;
       }
 
-      .atlas-link-reset:hover {
+      :where(.dsh-llm-wiki) .atlas-link-reset:hover {
         background: var(--atlas-tint);
       }
 
@@ -12067,7 +12079,7 @@ window.__ModuleLoader__.load({
          主页（封面字阵 + 日常刷刷 + 微趋势 KPI + Bento 图表 + Flo 消化看板）
          ========================================================================== */
 
-      .atlas-home {
+      :where(.dsh-llm-wiki) .atlas-home {
         display: flex;
         flex-direction: column;
         gap: 18px;
@@ -12078,7 +12090,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 第一屏 · 双璧封面区 ---------- */
 
-      .atlas-home__hero {
+      :where(.dsh-llm-wiki) .atlas-home__hero {
         display: grid;
         grid-template-columns: minmax(320px, 1fr) minmax(420px, 1.38fr);
         gap: 16px;
@@ -12086,14 +12098,14 @@ window.__ModuleLoader__.load({
       }
 
       @media (max-width: 960px) {
-        .atlas-home__hero {
+        :where(.dsh-llm-wiki) .atlas-home__hero {
           grid-template-columns: 1fr;
         }
       }
 
       /* 1. Corca 中文动态高频标签字阵（深色高对比锚点卡） */
 
-      .atlas-kinetic-card {
+      :where(.dsh-llm-wiki) .atlas-kinetic-card {
         position: relative;
         display: flex;
         flex-direction: column;
@@ -12113,7 +12125,7 @@ window.__ModuleLoader__.load({
         user-select: none;
       }
 
-      .atlas-kinetic-card__head {
+      :where(.dsh-llm-wiki) .atlas-kinetic-card__head {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -12121,7 +12133,7 @@ window.__ModuleLoader__.load({
         z-index: 1;
       }
 
-      .atlas-kinetic-card__eyebrow {
+      :where(.dsh-llm-wiki) .atlas-kinetic-card__eyebrow {
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -12132,7 +12144,7 @@ window.__ModuleLoader__.load({
         color: #a1a4b0;
       }
 
-      .atlas-kinetic-card__anchor-pill {
+      :where(.dsh-llm-wiki) .atlas-kinetic-card__anchor-pill {
         padding: 2px 8px;
         border-radius: 999px;
         background: rgb(255 255 255 / 0.08);
@@ -12143,7 +12155,7 @@ window.__ModuleLoader__.load({
         font-variant-numeric: tabular-nums;
       }
 
-      .atlas-kinetic-card__stage {
+      :where(.dsh-llm-wiki) .atlas-kinetic-card__stage {
         flex: 1 1 auto;
         display: flex;
         flex-direction: column;
@@ -12153,7 +12165,7 @@ window.__ModuleLoader__.load({
         padding: 14px 4px;
       }
 
-      .atlas-kinetic-card__row {
+      :where(.dsh-llm-wiki) .atlas-kinetic-card__row {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -12161,7 +12173,7 @@ window.__ModuleLoader__.load({
         gap: 12px;
       }
 
-      .atlas-kinetic-word {
+      :where(.dsh-llm-wiki) .atlas-kinetic-word {
         appearance: none;
         display: inline-flex;
         align-items: center;
@@ -12179,11 +12191,11 @@ window.__ModuleLoader__.load({
         transition: color 140ms ease, transform 140ms ease;
       }
 
-      .atlas-kinetic-word:hover {
+      :where(.dsh-llm-wiki) .atlas-kinetic-word:hover {
         color: #e5e7eb;
       }
 
-      .atlas-kinetic-word.is-center {
+      :where(.dsh-llm-wiki) .atlas-kinetic-word.is-center {
         color: #ffffff;
         font-size: 16px;
         font-weight: 700;
@@ -12193,7 +12205,7 @@ window.__ModuleLoader__.load({
         box-shadow: 0 0 24px rgb(224 123 108 / 0.22);
       }
 
-      .atlas-kinetic-char {
+      :where(.dsh-llm-wiki) .atlas-kinetic-char {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -12204,15 +12216,15 @@ window.__ModuleLoader__.load({
         transition: border-color 80ms ease, color 80ms ease, background-color 80ms ease;
       }
 
-      .atlas-kinetic-char.is-cjk {
+      :where(.dsh-llm-wiki) .atlas-kinetic-char.is-cjk {
         min-width: 1.05em;
       }
 
-      .atlas-kinetic-char.is-scrambled {
+      :where(.dsh-llm-wiki) .atlas-kinetic-char.is-scrambled {
         font-weight: 600;
       }
 
-      .atlas-kinetic-card__foot {
+      :where(.dsh-llm-wiki) .atlas-kinetic-card__foot {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -12223,7 +12235,7 @@ window.__ModuleLoader__.load({
         color: #777a84;
       }
 
-      .atlas-kinetic-card__pulse {
+      :where(.dsh-llm-wiki) .atlas-kinetic-card__pulse {
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -12231,7 +12243,7 @@ window.__ModuleLoader__.load({
         font-variant-numeric: tabular-nums;
       }
 
-      .atlas-kinetic-card__pulse i {
+      :where(.dsh-llm-wiki) .atlas-kinetic-card__pulse i {
         width: 6px;
         height: 6px;
         border-radius: 50%;
@@ -12239,7 +12251,7 @@ window.__ModuleLoader__.load({
         box-shadow: 0 0 0 3px rgb(74 222 128 / 0.22);
       }
 
-      .atlas-kinetic-card__hint {
+      :where(.dsh-llm-wiki) .atlas-kinetic-card__hint {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -12247,7 +12259,7 @@ window.__ModuleLoader__.load({
 
       /* 2. shawn. 质感「日常刷刷」模块卡 */
 
-      .atlas-feed-card {
+      :where(.dsh-llm-wiki) .atlas-feed-card {
         display: flex;
         flex-direction: column;
         gap: 12px;
@@ -12261,11 +12273,11 @@ window.__ModuleLoader__.load({
         outline: none;
       }
 
-      .atlas-feed-card:focus-visible {
+      :where(.dsh-llm-wiki) .atlas-feed-card:focus-visible {
         box-shadow: 0 0 0 2px var(--atlas-accent), var(--atlas-shadow-card);
       }
 
-      .atlas-feed-card__head {
+      :where(.dsh-llm-wiki) .atlas-feed-card__head {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -12273,14 +12285,14 @@ window.__ModuleLoader__.load({
         gap: 10px;
       }
 
-      .atlas-feed-card__brand {
+      :where(.dsh-llm-wiki) .atlas-feed-card__brand {
         display: flex;
         align-items: center;
         gap: 10px;
         min-width: 0;
       }
 
-      .atlas-feed-card__icon-wrap {
+      :where(.dsh-llm-wiki) .atlas-feed-card__icon-wrap {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -12292,7 +12304,7 @@ window.__ModuleLoader__.load({
         flex: none;
       }
 
-      .atlas-feed-card__title {
+      :where(.dsh-llm-wiki) .atlas-feed-card__title {
         margin: 0;
         font-size: 14px;
         font-weight: 700;
@@ -12300,20 +12312,20 @@ window.__ModuleLoader__.load({
         line-height: 1.25;
       }
 
-      .atlas-feed-card__sub {
+      :where(.dsh-llm-wiki) .atlas-feed-card__sub {
         margin: 1px 0 0;
         font-size: 11.5px;
         color: var(--atlas-muted);
       }
 
-      .atlas-feed-card__controls {
+      :where(.dsh-llm-wiki) .atlas-feed-card__controls {
         display: flex;
         align-items: center;
         gap: 8px;
         flex-wrap: wrap;
       }
 
-      .atlas-feed-stage-wrap {
+      :where(.dsh-llm-wiki) .atlas-feed-stage-wrap {
         position: relative;
         flex: 1 1 auto;
         min-height: 0;
@@ -12322,7 +12334,7 @@ window.__ModuleLoader__.load({
         padding-bottom: 7px;
       }
 
-      .atlas-feed-stage {
+      :where(.dsh-llm-wiki) .atlas-feed-stage {
         position: relative;
         z-index: 1;
         flex: 1 1 auto;
@@ -12336,7 +12348,7 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .atlas-feed-stage__meta {
+      :where(.dsh-llm-wiki) .atlas-feed-stage__meta {
         flex: none;
         display: flex;
         align-items: center;
@@ -12345,7 +12357,7 @@ window.__ModuleLoader__.load({
         border-bottom: 1px solid var(--atlas-border);
       }
 
-      .atlas-feed-stage__submeta {
+      :where(.dsh-llm-wiki) .atlas-feed-stage__submeta {
         flex: 1 1 auto;
         min-width: 0;
         font-size: 11.5px;
@@ -12355,7 +12367,7 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
       }
 
-      .atlas-feed-stage__counter {
+      :where(.dsh-llm-wiki) .atlas-feed-stage__counter {
         flex: none;
         font-size: 11px;
         font-weight: 600;
@@ -12363,7 +12375,7 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .atlas-feed-scroller {
+      :where(.dsh-llm-wiki) .atlas-feed-scroller {
         height: 100%;
         max-height: 186px;
         overflow-y: auto;
@@ -12371,19 +12383,19 @@ window.__ModuleLoader__.load({
         scrollbar-width: thin;
       }
 
-      .atlas-feed-content {
+      :where(.dsh-llm-wiki) .atlas-feed-content {
         display: flex;
         flex-direction: column;
         gap: 10px;
       }
 
-      .atlas-feed-content [data-shawn-block] {
+      :where(.dsh-llm-wiki) .atlas-feed-content [data-shawn-block] {
         transform-origin: left top;
         transition: transform var(--motion-instant) linear, opacity var(--motion-instant) linear;
         will-change: transform, opacity;
       }
 
-      .atlas-feed-item-title {
+      :where(.dsh-llm-wiki) .atlas-feed-item-title {
         margin: 0;
         font-size: 16px;
         font-weight: 700;
@@ -12391,7 +12403,7 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink);
       }
 
-      .atlas-feed-quote {
+      :where(.dsh-llm-wiki) .atlas-feed-quote {
         margin: 0;
         padding: 8px 12px;
         border-left: 3px solid var(--atlas-accent);
@@ -12402,7 +12414,7 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink);
       }
 
-      .atlas-feed-bullets {
+      :where(.dsh-llm-wiki) .atlas-feed-bullets {
         list-style: none;
         margin: 0;
         padding: 0;
@@ -12411,7 +12423,7 @@ window.__ModuleLoader__.load({
         gap: 7px;
       }
 
-      .atlas-feed-bullets li {
+      :where(.dsh-llm-wiki) .atlas-feed-bullets li {
         display: flex;
         align-items: flex-start;
         gap: 8px;
@@ -12420,7 +12432,7 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink);
       }
 
-      .atlas-feed-bullet-idx {
+      :where(.dsh-llm-wiki) .atlas-feed-bullet-idx {
         flex: none;
         margin-top: 2px;
         font-family: var(--font-mono);
@@ -12429,33 +12441,33 @@ window.__ModuleLoader__.load({
         color: var(--atlas-accent);
       }
 
-      .atlas-feed-para {
+      :where(.dsh-llm-wiki) .atlas-feed-para {
         margin: 0;
         font-size: 13px;
         line-height: 1.7;
         color: var(--atlas-ink);
       }
 
-      .atlas-feed-quiz-front {
+      :where(.dsh-llm-wiki) .atlas-feed-quiz-front {
         display: flex;
         flex-direction: column;
         gap: 10px;
       }
 
-      .atlas-feed-quiz-hint {
+      :where(.dsh-llm-wiki) .atlas-feed-quiz-hint {
         margin: 0;
         font-size: 12.5px;
         color: var(--atlas-muted);
         line-height: 1.6;
       }
 
-      .atlas-feed-quiz-back {
+      :where(.dsh-llm-wiki) .atlas-feed-quiz-back {
         display: flex;
         flex-direction: column;
         gap: 9px;
       }
 
-      .atlas-feed-boundary {
+      :where(.dsh-llm-wiki) .atlas-feed-boundary {
         margin: 0;
         padding: 7px 10px;
         border-radius: 8px;
@@ -12464,7 +12476,7 @@ window.__ModuleLoader__.load({
         font-size: 12px;
       }
 
-      .atlas-feed-tags {
+      :where(.dsh-llm-wiki) .atlas-feed-tags {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -12472,7 +12484,7 @@ window.__ModuleLoader__.load({
       }
 
       /* 独立底栏双胶囊操作区（绝不遮挡正文，按钮零裁切） */
-      .atlas-feed-dock {
+      :where(.dsh-llm-wiki) .atlas-feed-dock {
         flex: none;
         display: flex;
         align-items: center;
@@ -12483,14 +12495,14 @@ window.__ModuleLoader__.load({
         background: color-mix(in srgb, var(--atlas-card) 82%, var(--atlas-paper-bg));
       }
 
-      .atlas-feed-dock__pill,
+      :where(.dsh-llm-wiki) .atlas-feed-dock__pill,:where(.dsh-llm-wiki)
       .atlas-feed-dock__right {
         display: inline-flex;
         align-items: center;
         gap: 6px;
       }
 
-      .atlas-feed-dock__pill {
+      :where(.dsh-llm-wiki) .atlas-feed-dock__pill {
         padding: 3px 5px;
         border-radius: 999px;
         background: var(--atlas-card);
@@ -12498,7 +12510,7 @@ window.__ModuleLoader__.load({
         box-shadow: 0 1px 3px rgb(16 24 40 / 0.05);
       }
 
-      .atlas-dock-icon,
+      :where(.dsh-llm-wiki) .atlas-dock-icon,:where(.dsh-llm-wiki)
       .atlas-dock-btn {
         appearance: none;
         display: inline-flex;
@@ -12517,33 +12529,33 @@ window.__ModuleLoader__.load({
         transition: background-color 130ms ease, color 130ms ease, transform 130ms ease;
       }
 
-      .atlas-dock-icon {
+      :where(.dsh-llm-wiki) .atlas-dock-icon {
         width: 26px;
         padding: 0;
       }
 
-      .atlas-dock-btn {
+      :where(.dsh-llm-wiki) .atlas-dock-btn {
         padding: 0 9px;
       }
 
-      .atlas-dock-icon:hover,
+      :where(.dsh-llm-wiki) .atlas-dock-icon:hover,:where(.dsh-llm-wiki)
       .atlas-dock-btn:hover {
         background: var(--atlas-well);
         color: var(--atlas-ink);
       }
 
-      .atlas-dock-btn.is-active {
+      :where(.dsh-llm-wiki) .atlas-dock-btn.is-active {
         background: var(--atlas-tint);
         color: var(--atlas-accent-strong);
         font-weight: 600;
       }
 
-      .atlas-dock-icon:active,
+      :where(.dsh-llm-wiki) .atlas-dock-icon:active,:where(.dsh-llm-wiki)
       .atlas-dock-btn:active {
         transform: scale(0.96);
       }
 
-      .atlas-feed-toast {
+      :where(.dsh-llm-wiki) .atlas-feed-toast {
         padding: 3px 9px;
         border-radius: 999px;
         background: var(--atlas-ok-tint);
@@ -12552,7 +12564,7 @@ window.__ModuleLoader__.load({
         font-weight: 600;
       }
 
-      .atlas-feed-empty {
+      :where(.dsh-llm-wiki) .atlas-feed-empty {
         flex: 1 1 auto;
         display: flex;
         align-items: center;
@@ -12566,13 +12578,13 @@ window.__ModuleLoader__.load({
 
       /* ---------- 第二区 · 5 张微趋势 KPI 卡片 ---------- */
 
-      .atlas-kpi-grid {
+      :where(.dsh-llm-wiki) .atlas-kpi-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
         gap: 12px;
       }
 
-      .atlas-kpi-card {
+      :where(.dsh-llm-wiki) .atlas-kpi-card {
         appearance: none;
         display: flex;
         flex-direction: column;
@@ -12589,29 +12601,29 @@ window.__ModuleLoader__.load({
         transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
       }
 
-      .atlas-kpi-card:hover {
+      :where(.dsh-llm-wiki) .atlas-kpi-card:hover {
         transform: translateY(-1px);
         border-color: var(--atlas-border-strong);
         box-shadow: var(--atlas-shadow-elevated);
       }
 
-      .atlas-kpi-card:active {
+      :where(.dsh-llm-wiki) .atlas-kpi-card:active {
         transform: scale(0.985);
       }
 
-      .atlas-kpi-card.is-active {
+      :where(.dsh-llm-wiki) .atlas-kpi-card.is-active {
         border-color: var(--atlas-accent);
         box-shadow: 0 0 0 2px color-mix(in srgb, var(--atlas-accent) 18%, transparent), var(--atlas-shadow-card);
       }
 
-      .atlas-kpi-card__top {
+      :where(.dsh-llm-wiki) .atlas-kpi-card__top {
         display: flex;
         align-items: center;
         gap: 8px;
       }
 
       /* 统一 5 张 KPI 图标为沉静暖石中性徽章，彻底消除五颜六色图标噪点 */
-      .atlas-kpi-card__icon {
+      :where(.dsh-llm-wiki) .atlas-kpi-card__icon {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -12624,30 +12636,30 @@ window.__ModuleLoader__.load({
         transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
       }
 
-      .atlas-kpi-card:hover .atlas-kpi-card__icon,
+      :where(.dsh-llm-wiki) .atlas-kpi-card:hover .atlas-kpi-card__icon,:where(.dsh-llm-wiki)
       .atlas-kpi-card.is-active .atlas-kpi-card__icon {
         background: var(--atlas-tint);
         color: var(--atlas-accent);
       }
 
-      .atlas-kpi-card__label {
+      :where(.dsh-llm-wiki) .atlas-kpi-card__label {
         font-size: 12px;
         font-weight: 500;
         color: var(--atlas-muted);
       }
 
-      .atlas-kpi-card__main {
+      :where(.dsh-llm-wiki) .atlas-kpi-card__main {
         display: flex;
         align-items: baseline;
         justify-content: space-between;
         gap: 8px;
       }
 
-      .atlas-kpi-card__main.is-with-svg {
+      :where(.dsh-llm-wiki) .atlas-kpi-card__main.is-with-svg {
         align-items: center;
       }
 
-      .atlas-kpi-card__val {
+      :where(.dsh-llm-wiki) .atlas-kpi-card__val {
         font-size: 26px;
         font-weight: 700;
         line-height: 1.1;
@@ -12656,19 +12668,19 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink);
       }
 
-      .atlas-kpi-card__denom {
+      :where(.dsh-llm-wiki) .atlas-kpi-card__denom {
         font-size: 14px;
         font-weight: 500;
         color: var(--atlas-muted);
       }
 
-      .atlas-kpi-card__meta,
+      :where(.dsh-llm-wiki) .atlas-kpi-card__meta,:where(.dsh-llm-wiki)
       .atlas-kpi-card__sub {
         font-size: 11px;
         color: var(--atlas-muted);
       }
 
-      .atlas-kpi-microbar {
+      :where(.dsh-llm-wiki) .atlas-kpi-microbar {
         display: flex;
         gap: 2px;
         height: 5px;
@@ -12677,7 +12689,7 @@ window.__ModuleLoader__.load({
         background: var(--atlas-track);
       }
 
-      .atlas-kpi-microbar i {
+      :where(.dsh-llm-wiki) .atlas-kpi-microbar i {
         display: block;
         height: 100%;
         border-radius: 999px;
@@ -12685,25 +12697,25 @@ window.__ModuleLoader__.load({
 
       /* ---------- 第三区 · Bento 高阶可视化图表行 ---------- */
 
-      .atlas-home__charts {
+      :where(.dsh-llm-wiki) .atlas-home__charts {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 14px;
       }
 
       @media (max-width: 1060px) {
-        .atlas-home__charts {
+        :where(.dsh-llm-wiki) .atlas-home__charts {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
       }
 
       @media (max-width: 720px) {
-        .atlas-home__charts {
+        :where(.dsh-llm-wiki) .atlas-home__charts {
           grid-template-columns: 1fr;
         }
       }
 
-      .atlas-bento-card {
+      :where(.dsh-llm-wiki) .atlas-bento-card {
         display: flex;
         flex-direction: column;
         gap: 12px;
@@ -12715,7 +12727,7 @@ window.__ModuleLoader__.load({
         box-shadow: var(--atlas-shadow-card);
       }
 
-      .atlas-bento-card__head {
+      :where(.dsh-llm-wiki) .atlas-bento-card__head {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -12723,14 +12735,14 @@ window.__ModuleLoader__.load({
         min-height: 30px;
       }
 
-      .atlas-bento-card__title {
+      :where(.dsh-llm-wiki) .atlas-bento-card__title {
         margin: 0;
         font-size: 13.5px;
         font-weight: 700;
         color: var(--atlas-ink);
       }
 
-      .atlas-bento-card__caption {
+      :where(.dsh-llm-wiki) .atlas-bento-card__caption {
         font-size: 11px;
         color: var(--atlas-muted);
         white-space: nowrap;
@@ -12740,14 +12752,14 @@ window.__ModuleLoader__.load({
 
       /* 1. 矩形树图 Treemap（自动撑满卡片剩余高度，零底边留白） */
 
-      .atlas-treemap {
+      :where(.dsh-llm-wiki) .atlas-treemap {
         position: relative;
         flex: 1 1 auto;
         width: 100%;
         min-height: 238px;
       }
 
-      .atlas-treemap__cell {
+      :where(.dsh-llm-wiki) .atlas-treemap__cell {
         position: absolute;
         padding: 3px;
         border: 0;
@@ -12756,7 +12768,7 @@ window.__ModuleLoader__.load({
         text-align: left;
       }
 
-      .atlas-treemap__inner {
+      :where(.dsh-llm-wiki) .atlas-treemap__inner {
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -12775,7 +12787,7 @@ window.__ModuleLoader__.load({
           box-shadow var(--motion-fast) var(--ease-out);
       }
 
-      .atlas-treemap__cell:hover .atlas-treemap__inner,
+      :where(.dsh-llm-wiki) .atlas-treemap__cell:hover .atlas-treemap__inner,:where(.dsh-llm-wiki)
       .atlas-treemap__cell.is-hovered .atlas-treemap__inner {
         background: color-mix(in srgb, var(--cell-fill) 22%, transparent);
         border-color: var(--cell-fill);
@@ -12783,11 +12795,11 @@ window.__ModuleLoader__.load({
         transform: translateY(-1px);
       }
 
-      .atlas-treemap__cell:active .atlas-treemap__inner {
+      :where(.dsh-llm-wiki) .atlas-treemap__cell:active .atlas-treemap__inner {
         transform: scale(0.975);
       }
 
-      .atlas-treemap__popover {
+      :where(.dsh-llm-wiki) .atlas-treemap__popover {
         position: absolute;
         left: 8px;
         right: 8px;
@@ -12804,7 +12816,7 @@ window.__ModuleLoader__.load({
         animation: atlas-fade-up var(--motion-fast) var(--ease-out) both;
       }
 
-      .atlas-treemap__popover-head {
+      :where(.dsh-llm-wiki) .atlas-treemap__popover-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -12813,13 +12825,13 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink);
       }
 
-      .atlas-treemap__popover-head span {
+      :where(.dsh-llm-wiki) .atlas-treemap__popover-head span {
         font-variant-numeric: tabular-nums;
         color: var(--atlas-accent);
         font-weight: 600;
       }
 
-      .atlas-treemap__popover-subs {
+      :where(.dsh-llm-wiki) .atlas-treemap__popover-subs {
         margin-top: 2px;
         font-size: 10.5px;
         color: var(--atlas-muted);
@@ -12828,7 +12840,7 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
       }
 
-      .atlas-treemap__name {
+      :where(.dsh-llm-wiki) .atlas-treemap__name {
         font-size: 12px;
         font-weight: 650;
         line-height: 1.2;
@@ -12837,20 +12849,20 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
       }
 
-      .atlas-treemap__num {
+      :where(.dsh-llm-wiki) .atlas-treemap__num {
         font-size: 16px;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         line-height: 1.1;
       }
 
-      .atlas-treemap__num small {
+      :where(.dsh-llm-wiki) .atlas-treemap__num small {
         font-size: 10.5px;
         font-weight: 500;
         color: var(--atlas-muted);
       }
 
-      .atlas-treemap__subs {
+      :where(.dsh-llm-wiki) .atlas-treemap__subs {
         font-size: 10.5px;
         color: var(--atlas-muted);
         white-space: nowrap;
@@ -12858,22 +12870,22 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
       }
 
-      .atlas-treemap__cell.is-compact .atlas-treemap__inner {
+      :where(.dsh-llm-wiki) .atlas-treemap__cell.is-compact .atlas-treemap__inner {
         padding: 4px 6px;
         justify-content: center;
       }
 
-      .atlas-treemap__cell.is-compact .atlas-treemap__name {
+      :where(.dsh-llm-wiki) .atlas-treemap__cell.is-compact .atlas-treemap__name {
         font-size: 10px;
       }
 
-      .atlas-treemap__cell.is-compact .atlas-treemap__num {
+      :where(.dsh-llm-wiki) .atlas-treemap__cell.is-compact .atlas-treemap__num {
         font-size: 11px;
       }
 
       /* 2. 分段环形图 Donut（自动撑满并居中对齐右侧卡片高度） */
 
-      .atlas-donut-layout {
+      :where(.dsh-llm-wiki) .atlas-donut-layout {
         flex: 1 1 auto;
         display: flex;
         align-items: center;
@@ -12881,25 +12893,25 @@ window.__ModuleLoader__.load({
         min-height: 238px;
       }
 
-      .atlas-donut-svg-wrap {
+      :where(.dsh-llm-wiki) .atlas-donut-svg-wrap {
         position: relative;
         width: 154px;
         height: 154px;
         flex: none;
       }
 
-      .atlas-donut-svg {
+      :where(.dsh-llm-wiki) .atlas-donut-svg {
         width: 100%;
         height: 100%;
         display: block;
       }
 
-      .atlas-donut-arc {
+      :where(.dsh-llm-wiki) .atlas-donut-arc {
         cursor: pointer;
         transition: stroke-width 150ms ease, opacity 150ms ease;
       }
 
-      .atlas-donut-center {
+      :where(.dsh-llm-wiki) .atlas-donut-center {
         position: absolute;
         inset: 0;
         display: flex;
@@ -12910,7 +12922,7 @@ window.__ModuleLoader__.load({
         text-align: center;
       }
 
-      .atlas-donut-center__val {
+      :where(.dsh-llm-wiki) .atlas-donut-center__val {
         font-size: 22px;
         font-weight: 700;
         line-height: 1.1;
@@ -12918,13 +12930,13 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink);
       }
 
-      .atlas-donut-center__sub {
+      :where(.dsh-llm-wiki) .atlas-donut-center__sub {
         margin-top: 2px;
         font-size: 10.5px;
         color: var(--atlas-muted);
       }
 
-      .atlas-donut-legend {
+      :where(.dsh-llm-wiki) .atlas-donut-legend {
         list-style: none;
         margin: 0;
         padding: 0;
@@ -12935,7 +12947,7 @@ window.__ModuleLoader__.load({
         gap: 5px;
       }
 
-      .atlas-donut-legend__row {
+      :where(.dsh-llm-wiki) .atlas-donut-legend__row {
         appearance: none;
         display: flex;
         align-items: center;
@@ -12952,23 +12964,23 @@ window.__ModuleLoader__.load({
         transition: background-color 130ms ease, border-color 130ms ease;
       }
 
-      .atlas-donut-legend__row:hover {
+      :where(.dsh-llm-wiki) .atlas-donut-legend__row:hover {
         background: var(--atlas-well);
       }
 
-      .atlas-donut-legend__row.is-active {
+      :where(.dsh-llm-wiki) .atlas-donut-legend__row.is-active {
         background: var(--atlas-tint);
         border-color: color-mix(in srgb, var(--atlas-accent) 45%, transparent);
       }
 
-      .atlas-donut-legend__row i {
+      :where(.dsh-llm-wiki) .atlas-donut-legend__row i {
         width: 8px;
         height: 8px;
         border-radius: 50%;
         flex: none;
       }
 
-      .atlas-donut-legend__name {
+      :where(.dsh-llm-wiki) .atlas-donut-legend__name {
         flex: 1 1 auto;
         min-width: 0;
         white-space: nowrap;
@@ -12976,20 +12988,20 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
       }
 
-      .atlas-donut-legend__val {
+      :where(.dsh-llm-wiki) .atlas-donut-legend__val {
         flex: none;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
       }
 
-      .atlas-donut-legend__val small {
+      :where(.dsh-llm-wiki) .atlas-donut-legend__val small {
         font-weight: 400;
         color: var(--atlas-muted);
       }
 
       /* 3. 作者双层进度榜 + 12 周暖珊瑚摄入热力图 */
 
-      .atlas-author-list {
+      :where(.dsh-llm-wiki) .atlas-author-list {
         list-style: none;
         margin: 0;
         padding: 0;
@@ -12998,7 +13010,7 @@ window.__ModuleLoader__.load({
         gap: 5px;
       }
 
-      .atlas-author-row {
+      :where(.dsh-llm-wiki) .atlas-author-row {
         appearance: none;
         display: flex;
         align-items: center;
@@ -13014,16 +13026,16 @@ window.__ModuleLoader__.load({
         transition: background-color 130ms ease, border-color 130ms ease;
       }
 
-      .atlas-author-row:hover {
+      :where(.dsh-llm-wiki) .atlas-author-row:hover {
         background: var(--atlas-well);
       }
 
-      .atlas-author-row.is-active {
+      :where(.dsh-llm-wiki) .atlas-author-row.is-active {
         background: var(--atlas-tint);
         border-color: color-mix(in srgb, var(--atlas-accent) 45%, transparent);
       }
 
-      .atlas-author-row__rank {
+      :where(.dsh-llm-wiki) .atlas-author-row__rank {
         width: 18px;
         font-size: 11px;
         font-weight: 600;
@@ -13033,14 +13045,14 @@ window.__ModuleLoader__.load({
         flex: none;
       }
 
-      .atlas-author-row__top {
+      :where(.dsh-llm-wiki) .atlas-author-row__top {
         display: flex;
         align-items: center;
         gap: 6px;
         margin-bottom: 4px;
       }
 
-      .atlas-author-row__name {
+      :where(.dsh-llm-wiki) .atlas-author-row__name {
         font-size: 12px;
         font-weight: 500;
         white-space: nowrap;
@@ -13048,20 +13060,20 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
       }
 
-      .atlas-author-row__plat {
+      :where(.dsh-llm-wiki) .atlas-author-row__plat {
         flex: none;
         font-size: 10.5px;
         color: var(--atlas-muted);
       }
 
-      .atlas-author-bar {
+      :where(.dsh-llm-wiki) .atlas-author-bar {
         height: 5px;
         border-radius: 999px;
         background: var(--atlas-track);
         overflow: hidden;
       }
 
-      .atlas-author-bar__total {
+      :where(.dsh-llm-wiki) .atlas-author-bar__total {
         display: block;
         height: 100%;
         border-radius: 999px;
@@ -13069,14 +13081,14 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .atlas-author-bar__total i {
+      :where(.dsh-llm-wiki) .atlas-author-bar__total i {
         display: block;
         height: 100%;
         border-radius: 999px;
         background: var(--atlas-ok);
       }
 
-      .atlas-heatmap-wrap {
+      :where(.dsh-llm-wiki) .atlas-heatmap-wrap {
         flex: 1 1 auto;
         display: flex;
         flex-direction: column;
@@ -13085,7 +13097,7 @@ window.__ModuleLoader__.load({
         min-height: 238px;
       }
 
-      .atlas-heatmap-meta {
+      :where(.dsh-llm-wiki) .atlas-heatmap-meta {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -13094,27 +13106,27 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .atlas-heatmap-legend {
+      :where(.dsh-llm-wiki) .atlas-heatmap-legend {
         display: inline-flex;
         align-items: center;
         gap: 3px;
       }
 
-      .atlas-heatmap-legend i {
+      :where(.dsh-llm-wiki) .atlas-heatmap-legend i {
         width: 10px;
         height: 10px;
         border-radius: 3px;
         display: inline-block;
       }
 
-      .atlas-heatmap-grid {
+      :where(.dsh-llm-wiki) .atlas-heatmap-grid {
         display: flex;
         gap: 6px;
         align-items: stretch;
         flex: 1 1 auto;
       }
 
-      .atlas-heatmap-weekdays {
+      :where(.dsh-llm-wiki) .atlas-heatmap-weekdays {
         display: grid;
         grid-template-rows: repeat(7, 1fr);
         gap: 4px;
@@ -13123,55 +13135,55 @@ window.__ModuleLoader__.load({
         align-items: center;
       }
 
-      .atlas-heatmap-cols {
+      :where(.dsh-llm-wiki) .atlas-heatmap-cols {
         flex: 1 1 auto;
         display: grid;
         grid-template-columns: repeat(12, 1fr);
         gap: 4px;
       }
 
-      .atlas-heatmap-col {
+      :where(.dsh-llm-wiki) .atlas-heatmap-col {
         display: grid;
         grid-template-rows: repeat(7, 1fr);
         gap: 4px;
       }
 
-      .atlas-heatmap-cell {
+      :where(.dsh-llm-wiki) .atlas-heatmap-cell {
         border-radius: 4px;
         min-height: 16px;
         transition: transform 120ms ease, filter 120ms ease;
       }
 
-      .atlas-heatmap-cell:hover {
+      :where(.dsh-llm-wiki) .atlas-heatmap-cell:hover {
         transform: scale(1.16);
         filter: brightness(0.95);
       }
 
-      .atlas-heatmap-cell.is-future {
+      :where(.dsh-llm-wiki) .atlas-heatmap-cell.is-future {
         opacity: 0.25;
       }
 
-      .atlas-heatmap-cell[data-tier='0'],
+      :where(.dsh-llm-wiki) .atlas-heatmap-cell[data-tier='0'],:where(.dsh-llm-wiki)
       .atlas-heatmap-legend i[data-tier='0'] {
         background: var(--atlas-well);
       }
 
-      .atlas-heatmap-cell[data-tier='1'],
+      :where(.dsh-llm-wiki) .atlas-heatmap-cell[data-tier='1'],:where(.dsh-llm-wiki)
       .atlas-heatmap-legend i[data-tier='1'] {
         background: #f4dcd6;
       }
 
-      .atlas-heatmap-cell[data-tier='2'],
+      :where(.dsh-llm-wiki) .atlas-heatmap-cell[data-tier='2'],:where(.dsh-llm-wiki)
       .atlas-heatmap-legend i[data-tier='2'] {
         background: #e9b4a8;
       }
 
-      .atlas-heatmap-cell[data-tier='3'],
+      :where(.dsh-llm-wiki) .atlas-heatmap-cell[data-tier='3'],:where(.dsh-llm-wiki)
       .atlas-heatmap-legend i[data-tier='3'] {
         background: #d8705f;
       }
 
-      .atlas-heatmap-cell[data-tier='4'],
+      :where(.dsh-llm-wiki) .atlas-heatmap-cell[data-tier='4'],:where(.dsh-llm-wiki)
       .atlas-heatmap-legend i[data-tier='4'] {
         background: #a84838;
       }
@@ -13198,7 +13210,7 @@ window.__ModuleLoader__.load({
 
       /* ---------- 第四区 · Flo "Agent inbox" 消化看板 / 卡片墙 / 列表 ---------- */
 
-      .atlas-flow-section {
+      :where(.dsh-llm-wiki) .atlas-flow-section {
         display: flex;
         flex-direction: column;
         gap: 14px;
@@ -13209,7 +13221,7 @@ window.__ModuleLoader__.load({
         box-shadow: var(--atlas-shadow-card);
       }
 
-      .atlas-flow-section__head {
+      :where(.dsh-llm-wiki) .atlas-flow-section__head {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -13217,7 +13229,7 @@ window.__ModuleLoader__.load({
         gap: 10px;
       }
 
-      .atlas-kanban-grid {
+      :where(.dsh-llm-wiki) .atlas-kanban-grid {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 12px;
@@ -13225,12 +13237,12 @@ window.__ModuleLoader__.load({
       }
 
       @media (max-width: 960px) {
-        .atlas-kanban-grid {
+        :where(.dsh-llm-wiki) .atlas-kanban-grid {
           grid-template-columns: 1fr;
         }
       }
 
-      .atlas-kanban-col {
+      :where(.dsh-llm-wiki) .atlas-kanban-col {
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -13241,27 +13253,27 @@ window.__ModuleLoader__.load({
         min-height: 160px;
       }
 
-      .atlas-kanban-col__head {
+      :where(.dsh-llm-wiki) .atlas-kanban-col__head {
         display: flex;
         align-items: center;
         justify-content: space-between;
         padding: 2px 4px;
       }
 
-      .atlas-kanban-col__label {
+      :where(.dsh-llm-wiki) .atlas-kanban-col__label {
         font-size: 11.5px;
         font-weight: 700;
         letter-spacing: 0.04em;
         color: var(--atlas-muted);
       }
 
-      .atlas-kanban-col__cards {
+      :where(.dsh-llm-wiki) .atlas-kanban-col__cards {
         display: flex;
         flex-direction: column;
         gap: 8px;
       }
 
-      .atlas-kanban-col__empty {
+      :where(.dsh-llm-wiki) .atlas-kanban-col__empty {
         display: flex;
         align-items: center;
         justify-content: center;
@@ -13273,14 +13285,14 @@ window.__ModuleLoader__.load({
       }
 
       /* 卡片墙多列网格（彻底消灭右侧 70% 留白） */
-      .atlas-cards-grid {
+      :where(.dsh-llm-wiki) .atlas-cards-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
         gap: 12px;
         align-items: start;
       }
 
-      .atlas-flow-card {
+      :where(.dsh-llm-wiki) .atlas-flow-card {
         border-radius: 12px;
         background: var(--atlas-card);
         border: 1px solid var(--atlas-border);
@@ -13289,17 +13301,17 @@ window.__ModuleLoader__.load({
         transition: border-color 150ms ease, box-shadow 150ms ease;
       }
 
-      .atlas-flow-card:hover {
+      :where(.dsh-llm-wiki) .atlas-flow-card:hover {
         border-color: var(--atlas-border-strong);
         box-shadow: var(--atlas-shadow-card);
       }
 
-      .atlas-flow-card.is-expanded {
+      :where(.dsh-llm-wiki) .atlas-flow-card.is-expanded {
         border-color: color-mix(in srgb, var(--atlas-accent) 55%, var(--atlas-border));
         box-shadow: var(--atlas-shadow-elevated);
       }
 
-      .atlas-flow-card__trigger {
+      :where(.dsh-llm-wiki) .atlas-flow-card__trigger {
         display: flex;
         flex-direction: column;
         gap: 7px;
@@ -13308,19 +13320,19 @@ window.__ModuleLoader__.load({
         outline: none;
       }
 
-      .atlas-flow-card__trigger:focus-visible {
+      :where(.dsh-llm-wiki) .atlas-flow-card__trigger:focus-visible {
         box-shadow: inset 0 0 0 2px var(--atlas-accent);
         border-radius: 11px;
       }
 
-      .atlas-flow-card__top {
+      :where(.dsh-llm-wiki) .atlas-flow-card__top {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
       }
 
-      .atlas-flow-card__author {
+      :where(.dsh-llm-wiki) .atlas-flow-card__author {
         font-size: 11px;
         color: var(--atlas-muted);
         white-space: nowrap;
@@ -13328,18 +13340,18 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
       }
 
-      .atlas-flow-card__chevron {
+      :where(.dsh-llm-wiki) .atlas-flow-card__chevron {
         color: var(--atlas-muted);
         transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
         flex: none;
       }
 
-      .atlas-flow-card.is-expanded .atlas-flow-card__chevron {
+      :where(.dsh-llm-wiki) .atlas-flow-card.is-expanded .atlas-flow-card__chevron {
         transform: rotate(180deg);
         color: var(--atlas-accent);
       }
 
-      .atlas-flow-card__title {
+      :where(.dsh-llm-wiki) .atlas-flow-card__title {
         margin: 0;
         font-size: 13px;
         font-weight: 600;
@@ -13347,7 +13359,7 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink);
       }
 
-      .atlas-flow-card__excerpt {
+      :where(.dsh-llm-wiki) .atlas-flow-card__excerpt {
         margin: 0;
         font-size: 12px;
         line-height: 1.55;
@@ -13358,7 +13370,7 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .atlas-flow-card__foot {
+      :where(.dsh-llm-wiki) .atlas-flow-card__foot {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -13366,7 +13378,7 @@ window.__ModuleLoader__.load({
         padding-top: 2px;
       }
 
-      .atlas-flow-card__meta {
+      :where(.dsh-llm-wiki) .atlas-flow-card__meta {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -13375,7 +13387,7 @@ window.__ModuleLoader__.load({
         font-variant-numeric: tabular-nums;
       }
 
-      .atlas-flow-card__links-count {
+      :where(.dsh-llm-wiki) .atlas-flow-card__links-count {
         display: inline-flex;
         align-items: center;
         gap: 2px;
@@ -13383,7 +13395,7 @@ window.__ModuleLoader__.load({
         font-weight: 600;
       }
 
-      .atlas-flow-card__age {
+      :where(.dsh-llm-wiki) .atlas-flow-card__age {
         padding: 1px 5px;
         border-radius: 5px;
         background: var(--atlas-warn-tint);
@@ -13392,21 +13404,21 @@ window.__ModuleLoader__.load({
       }
 
       /* 原位手风琴展开（Flo 风格丝滑纵展） */
-      .atlas-flow-card__accordion {
+      :where(.dsh-llm-wiki) .atlas-flow-card__accordion {
         display: grid;
         grid-template-rows: 0fr;
         transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1);
       }
 
-      .atlas-flow-card.is-expanded .atlas-flow-card__accordion {
+      :where(.dsh-llm-wiki) .atlas-flow-card.is-expanded .atlas-flow-card__accordion {
         grid-template-rows: 1fr;
       }
 
-      .atlas-flow-card__accordion-inner {
+      :where(.dsh-llm-wiki) .atlas-flow-card__accordion-inner {
         overflow: hidden;
       }
 
-      .atlas-flow-card__expanded-body {
+      :where(.dsh-llm-wiki) .atlas-flow-card__expanded-body {
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -13415,7 +13427,7 @@ window.__ModuleLoader__.load({
         background: var(--atlas-paper-bg);
       }
 
-      .atlas-flow-card__bullets {
+      :where(.dsh-llm-wiki) .atlas-flow-card__bullets {
         margin: 0;
         padding-left: 16px;
         display: flex;
@@ -13426,20 +13438,20 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink);
       }
 
-      .atlas-flow-card__full-excerpt {
+      :where(.dsh-llm-wiki) .atlas-flow-card__full-excerpt {
         margin: 0;
         font-size: 12px;
         line-height: 1.6;
         color: var(--atlas-muted);
       }
 
-      .atlas-flow-card__chips {
+      :where(.dsh-llm-wiki) .atlas-flow-card__chips {
         display: flex;
         flex-wrap: wrap;
         gap: 5px;
       }
 
-      .atlas-flow-card__actions {
+      :where(.dsh-llm-wiki) .atlas-flow-card__actions {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -13447,7 +13459,7 @@ window.__ModuleLoader__.load({
         padding-top: 2px;
       }
 
-      .atlas-flow-card__ext {
+      :where(.dsh-llm-wiki) .atlas-flow-card__ext {
         margin-left: auto;
         display: inline-flex;
         align-items: center;
@@ -13459,19 +13471,19 @@ window.__ModuleLoader__.load({
         transition: background-color 130ms ease, color 130ms ease;
       }
 
-      .atlas-flow-card__ext:hover {
+      :where(.dsh-llm-wiki) .atlas-flow-card__ext:hover {
         background: var(--atlas-well);
         color: var(--atlas-ink);
       }
 
       /* 紧凑列表视图 */
-      .atlas-list-stack {
+      :where(.dsh-llm-wiki) .atlas-list-stack {
         display: flex;
         flex-direction: column;
         gap: 6px;
       }
 
-      .atlas-list-row {
+      :where(.dsh-llm-wiki) .atlas-list-row {
         border-radius: 12px;
         background: var(--atlas-paper-bg);
         border: 1px solid var(--atlas-border);
@@ -13479,11 +13491,11 @@ window.__ModuleLoader__.load({
         transition: border-color 140ms ease;
       }
 
-      .atlas-list-row:hover {
+      :where(.dsh-llm-wiki) .atlas-list-row:hover {
         border-color: var(--atlas-border-strong);
       }
 
-      .atlas-list-row__bar {
+      :where(.dsh-llm-wiki) .atlas-list-row__bar {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
         align-items: center;
@@ -13492,7 +13504,7 @@ window.__ModuleLoader__.load({
         cursor: pointer;
       }
 
-      .atlas-list-row__title {
+      :where(.dsh-llm-wiki) .atlas-list-row__title {
         font-size: 13px;
         font-weight: 600;
         color: var(--atlas-ink);
@@ -13501,7 +13513,7 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
       }
 
-      .atlas-list-row__author,
+      :where(.dsh-llm-wiki) .atlas-list-row__author,:where(.dsh-llm-wiki)
       .atlas-list-row__date {
         font-size: 11.5px;
         color: var(--atlas-muted);
@@ -13509,7 +13521,7 @@ window.__ModuleLoader__.load({
         font-variant-numeric: tabular-nums;
       }
 
-      .atlas-list-row__open {
+      :where(.dsh-llm-wiki) .atlas-list-row__open {
         appearance: none;
         display: inline-flex;
         align-items: center;
@@ -13523,12 +13535,12 @@ window.__ModuleLoader__.load({
         cursor: pointer;
       }
 
-      .atlas-list-row__open:hover {
+      :where(.dsh-llm-wiki) .atlas-list-row__open:hover {
         background: var(--atlas-well);
         color: var(--atlas-accent);
       }
 
-      .atlas-list-row__detail {
+      :where(.dsh-llm-wiki) .atlas-list-row__detail {
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -13538,22 +13550,22 @@ window.__ModuleLoader__.load({
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .atlas-flow-card__accordion,
-        .atlas-flow-card__chevron,
-        .atlas-kpi-card,
-        .atlas-treemap__inner,
-        .atlas-feed-content [data-shawn-block],
-        .dsh-llm-wiki__tab-thumb,
-        .atlas-toast,
-        .atlas-ask-drawer,
-        .atlas-selection-pop,
-        .atlas-crossfade,
-        .atlas-fade-in,
-        .atlas-error-shake,
-        .atlas-counter-pop,
-        .atlas-spin-btn.is-spinning svg,
-        .atlas-feed-content.is-slide-next,
-        .atlas-feed-content.is-slide-prev,
+        :where(.dsh-llm-wiki) .atlas-flow-card__accordion,:where(.dsh-llm-wiki)
+        .atlas-flow-card__chevron,:where(.dsh-llm-wiki)
+        .atlas-kpi-card,:where(.dsh-llm-wiki)
+        .atlas-treemap__inner,:where(.dsh-llm-wiki)
+        .atlas-feed-content [data-shawn-block],:where(.dsh-llm-wiki)
+        .dsh-llm-wiki__tab-thumb,:where(.dsh-llm-wiki)
+        .atlas-toast,:where(.dsh-llm-wiki)
+        .atlas-ask-drawer,:where(.dsh-llm-wiki)
+        .atlas-selection-pop,:where(.dsh-llm-wiki)
+        .atlas-crossfade,:where(.dsh-llm-wiki)
+        .atlas-fade-in,:where(.dsh-llm-wiki)
+        .atlas-error-shake,:where(.dsh-llm-wiki)
+        .atlas-counter-pop,:where(.dsh-llm-wiki)
+        .atlas-spin-btn.is-spinning svg,:where(.dsh-llm-wiki)
+        .atlas-feed-content.is-slide-next,:where(.dsh-llm-wiki)
+        .atlas-feed-content.is-slide-prev,:where(.dsh-llm-wiki)
         .atlas-feed-content.is-flip-reveal {
           transition: none !important;
           animation: none !important;
@@ -13641,38 +13653,38 @@ window.__ModuleLoader__.load({
         }
       }
 
-      .atlas-fade-in,
+      :where(.dsh-llm-wiki) .atlas-fade-in,:where(.dsh-llm-wiki)
       .atlas-crossfade {
         animation: atlas-fade-in var(--motion-fast) var(--ease-out) both;
       }
 
-      .atlas-feed-content.is-slide-next {
+      :where(.dsh-llm-wiki) .atlas-feed-content.is-slide-next {
         animation: atlas-slide-next var(--motion-normal) var(--ease-spring) both;
       }
 
-      .atlas-feed-content.is-slide-prev {
+      :where(.dsh-llm-wiki) .atlas-feed-content.is-slide-prev {
         animation: atlas-slide-prev var(--motion-normal) var(--ease-spring) both;
       }
 
-      .atlas-feed-content.is-flip-reveal {
+      :where(.dsh-llm-wiki) .atlas-feed-content.is-flip-reveal {
         animation: atlas-flip-reveal var(--motion-normal) var(--ease-out) both;
       }
 
-      .atlas-counter-pop {
+      :where(.dsh-llm-wiki) .atlas-counter-pop {
         animation: atlas-counter-pop var(--motion-fast) var(--ease-out) both;
       }
 
-      .atlas-error-shake {
+      :where(.dsh-llm-wiki) .atlas-error-shake {
         animation: atlas-error-shake 220ms var(--ease-out);
       }
 
       /* 统一 BoardUI ButtonGroup（浅灰凹槽 + 纯白高对比浮起选中态，一眼可辨） */
-      .atlas-bui-group {
+      :where(.dsh-llm-wiki) .atlas-bui-group {
         background: var(--atlas-well);
         border: 1px solid var(--atlas-border);
       }
 
-      .atlas-bui-group__item {
+      :where(.dsh-llm-wiki) .atlas-bui-group__item {
         background: transparent;
         color: var(--atlas-muted);
         font-weight: 500;
@@ -13683,16 +13695,16 @@ window.__ModuleLoader__.load({
           transform var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-bui-group__item:hover:not(.is-selected):not(:disabled) {
+      :where(.dsh-llm-wiki) .atlas-bui-group__item:hover:not(.is-selected):not(:disabled) {
         color: var(--atlas-ink);
         background: color-mix(in srgb, var(--atlas-card) 52%, transparent);
       }
 
-      .atlas-bui-group__item:active:not(:disabled) {
+      :where(.dsh-llm-wiki) .atlas-bui-group__item:active:not(:disabled) {
         transform: scale(0.97);
       }
 
-      .atlas-bui-group__item.is-selected {
+      :where(.dsh-llm-wiki) .atlas-bui-group__item.is-selected {
         background: var(--atlas-card);
         color: var(--atlas-ink);
         font-weight: 650;
@@ -13701,7 +13713,7 @@ window.__ModuleLoader__.load({
           0 0 0 1px color-mix(in srgb, var(--atlas-border-strong) 80%, transparent);
       }
 
-      .atlas-bui-group__item.is-selected svg {
+      :where(.dsh-llm-wiki) .atlas-bui-group__item.is-selected svg {
         color: var(--atlas-accent);
       }
 
@@ -13714,7 +13726,7 @@ window.__ModuleLoader__.load({
       }
 
       /* 作者榜双层图例 */
-      .atlas-author-legend {
+      :where(.dsh-llm-wiki) .atlas-author-legend {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -13724,37 +13736,37 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .atlas-author-legend__dots {
+      :where(.dsh-llm-wiki) .atlas-author-legend__dots {
         display: inline-flex;
         align-items: center;
         gap: 5px;
         flex: none;
       }
 
-      .atlas-author-legend__dots i {
+      :where(.dsh-llm-wiki) .atlas-author-legend__dots i {
         display: inline-block;
         width: 12px;
         height: 4px;
         border-radius: 999px;
       }
 
-      .atlas-author-legend__dots i.is-total {
+      :where(.dsh-llm-wiki) .atlas-author-legend__dots i.is-total {
         background: color-mix(in srgb, var(--atlas-accent) 42%, transparent);
       }
 
-      .atlas-author-legend__dots i.is-digested {
+      :where(.dsh-llm-wiki) .atlas-author-legend__dots i.is-digested {
         background: var(--atlas-ok);
       }
 
       /* 降权后的回退操作（远离正向主动作，防误碰） */
-      .atlas-flow-card__trailing {
+      :where(.dsh-llm-wiki) .atlas-flow-card__trailing {
         margin-left: auto;
         display: inline-flex;
         align-items: center;
         gap: 4px;
       }
 
-      .atlas-flow-card__demote {
+      :where(.dsh-llm-wiki) .atlas-flow-card__demote {
         appearance: none;
         display: inline-flex;
         align-items: center;
@@ -13769,18 +13781,18 @@ window.__ModuleLoader__.load({
         transition: background-color var(--motion-instant) var(--ease-out), color var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-flow-card__demote:hover:not(:disabled) {
+      :where(.dsh-llm-wiki) .atlas-flow-card__demote:hover:not(:disabled) {
         background: var(--atlas-well);
         color: var(--atlas-ink);
       }
 
-      .atlas-flow-card__demote:disabled {
+      :where(.dsh-llm-wiki) .atlas-flow-card__demote:disabled {
         opacity: 0.4;
         cursor: default;
       }
 
       /* 知识库标签筛选可逆条 */
-      .atlas-tag-banner {
+      :where(.dsh-llm-wiki) .atlas-tag-banner {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -13792,7 +13804,7 @@ window.__ModuleLoader__.load({
         animation: atlas-fade-up var(--motion-fast) var(--ease-out) both;
       }
 
-      .atlas-tag-banner__label {
+      :where(.dsh-llm-wiki) .atlas-tag-banner__label {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -13801,13 +13813,13 @@ window.__ModuleLoader__.load({
         color: var(--atlas-accent-strong);
       }
 
-      .atlas-tag-banner__actions {
+      :where(.dsh-llm-wiki) .atlas-tag-banner__actions {
         display: inline-flex;
         align-items: center;
         gap: 4px;
       }
 
-      .atlas-tag-banner__btn {
+      :where(.dsh-llm-wiki) .atlas-tag-banner__btn {
         appearance: none;
         display: inline-flex;
         align-items: center;
@@ -13823,11 +13835,11 @@ window.__ModuleLoader__.load({
         transition: background-color var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-tag-banner__btn:hover {
+      :where(.dsh-llm-wiki) .atlas-tag-banner__btn:hover {
         background: var(--atlas-well);
       }
 
-      .atlas-tag-banner__clear {
+      :where(.dsh-llm-wiki) .atlas-tag-banner__clear {
         appearance: none;
         display: inline-flex;
         align-items: center;
@@ -13841,12 +13853,12 @@ window.__ModuleLoader__.load({
         cursor: pointer;
       }
 
-      .atlas-tag-banner__clear:hover {
+      :where(.dsh-llm-wiki) .atlas-tag-banner__clear:hover {
         background: color-mix(in srgb, var(--atlas-accent) 18%, transparent);
       }
 
       /* 全局底部非阻断 Undo Toast */
-      .atlas-toast-layer {
+      :where(.dsh-llm-wiki) .atlas-toast-layer {
         position: fixed;
         left: 50%;
         bottom: 18px;
@@ -13855,7 +13867,7 @@ window.__ModuleLoader__.load({
         pointer-events: none;
       }
 
-      .atlas-toast {
+      :where(.dsh-llm-wiki) .atlas-toast {
         pointer-events: auto;
         display: inline-flex;
         align-items: center;
@@ -13876,7 +13888,7 @@ window.__ModuleLoader__.load({
         border-color: rgb(255 255 255 / 0.16);
       }
 
-      .atlas-toast__icon {
+      :where(.dsh-llm-wiki) .atlas-toast__icon {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -13886,28 +13898,28 @@ window.__ModuleLoader__.load({
         flex: none;
       }
 
-      .atlas-toast.is-success .atlas-toast__icon {
+      :where(.dsh-llm-wiki) .atlas-toast.is-success .atlas-toast__icon {
         background: rgb(87 180 133 / 0.22);
         color: #4ade80;
       }
 
-      .atlas-toast.is-info .atlas-toast__icon {
+      :where(.dsh-llm-wiki) .atlas-toast.is-info .atlas-toast__icon {
         background: rgb(224 123 108 / 0.22);
         color: #f0aa9b;
       }
 
-      .atlas-toast.is-warn .atlas-toast__icon {
+      :where(.dsh-llm-wiki) .atlas-toast.is-warn .atlas-toast__icon {
         background: rgb(230 165 69 / 0.24);
         color: #fbbf24;
       }
 
-      .atlas-toast__msg {
+      :where(.dsh-llm-wiki) .atlas-toast__msg {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
 
-      .atlas-toast__action {
+      :where(.dsh-llm-wiki) .atlas-toast__action {
         appearance: none;
         display: inline-flex;
         align-items: center;
@@ -13924,15 +13936,15 @@ window.__ModuleLoader__.load({
         transition: background-color var(--motion-instant) var(--ease-out), transform var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-toast__action:hover {
+      :where(.dsh-llm-wiki) .atlas-toast__action:hover {
         background: var(--atlas-accent);
       }
 
-      .atlas-toast__action:active {
+      :where(.dsh-llm-wiki) .atlas-toast__action:active {
         transform: scale(0.96);
       }
 
-      .atlas-toast__close {
+      :where(.dsh-llm-wiki) .atlas-toast__close {
         appearance: none;
         display: inline-flex;
         align-items: center;
@@ -13946,13 +13958,13 @@ window.__ModuleLoader__.load({
         cursor: pointer;
       }
 
-      .atlas-toast__close:hover {
+      :where(.dsh-llm-wiki) .atlas-toast__close:hover {
         background: rgb(255 255 255 / 0.12);
         color: #ffffff;
       }
 
       /* 统一升级 AskPanel & SelectionMenu 视觉与滑入动效 */
-      .atlas-ask-drawer {
+      :where(.dsh-llm-wiki) .atlas-ask-drawer {
         border-radius: 16px !important;
         background: var(--atlas-card) !important;
         border: 1px solid var(--atlas-border-strong) !important;
@@ -13960,7 +13972,7 @@ window.__ModuleLoader__.load({
         animation: atlas-fade-up var(--motion-normal) var(--ease-spring) both;
       }
 
-      .atlas-ask-drawer__title {
+      :where(.dsh-llm-wiki) .atlas-ask-drawer__title {
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -13970,7 +13982,7 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink);
       }
 
-      .atlas-ask-drawer__card {
+      :where(.dsh-llm-wiki) .atlas-ask-drawer__card {
         font-size: 11.5px;
         font-weight: 400;
         color: var(--atlas-muted);
@@ -13979,7 +13991,7 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
       }
 
-      .atlas-ask-loading {
+      :where(.dsh-llm-wiki) .atlas-ask-loading {
         display: inline-flex;
         align-items: center;
         gap: 8px;
@@ -13987,7 +13999,7 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .atlas-selection-pop {
+      :where(.dsh-llm-wiki) .atlas-selection-pop {
         border-radius: 999px !important;
         background: var(--atlas-card) !important;
         border: 1px solid var(--atlas-border-strong) !important;
@@ -13996,7 +14008,7 @@ window.__ModuleLoader__.load({
         animation: atlas-fade-up var(--motion-fast) var(--ease-spring) both;
       }
 
-      .atlas-selection-pop button {
+      :where(.dsh-llm-wiki) .atlas-selection-pop button {
         display: inline-flex !important;
         align-items: center;
         gap: 4px;
@@ -14006,7 +14018,7 @@ window.__ModuleLoader__.load({
         font-weight: 500;
       }
 
-      .atlas-selection-pop button:hover {
+      :where(.dsh-llm-wiki) .atlas-selection-pop button:hover {
         background: var(--atlas-well) !important;
       }
 
@@ -14016,19 +14028,19 @@ window.__ModuleLoader__.load({
        * 严格遵循 Warm Stone & Terracotta 60-30-10 体系，零红字焦虑
        * ================================================================ */
 
-      .atlas-growth-strip {
+      :where(.dsh-llm-wiki) .atlas-growth-strip {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 12px;
       }
 
       @media (max-width: 1080px) {
-        .atlas-growth-strip {
+        :where(.dsh-llm-wiki) .atlas-growth-strip {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
       }
 
-      .atlas-kpi-card--split {
+      :where(.dsh-llm-wiki) .atlas-kpi-card--split {
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -14036,7 +14048,7 @@ window.__ModuleLoader__.load({
         cursor: default;
       }
 
-      .atlas-analytics-toggle {
+      :where(.dsh-llm-wiki) .atlas-analytics-toggle {
         appearance: none;
         display: inline-flex;
         align-items: center;
@@ -14057,20 +14069,20 @@ window.__ModuleLoader__.load({
           border-color var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-analytics-toggle:hover {
+      :where(.dsh-llm-wiki) .atlas-analytics-toggle:hover {
         background: var(--atlas-paper-bg);
         color: var(--atlas-ink);
         border-color: var(--atlas-border-strong);
       }
 
-      .atlas-analytics-toggle.is-open {
+      :where(.dsh-llm-wiki) .atlas-analytics-toggle.is-open {
         background: var(--atlas-accent-soft);
         border-color: color-mix(in srgb, var(--atlas-accent) 36%, transparent);
         color: var(--atlas-accent-ink);
       }
 
       /* 按需展开「统计透视」抽屉（GPU-friendly grid-template-rows 过渡） */
-      .atlas-analytics-drawer {
+      :where(.dsh-llm-wiki) .atlas-analytics-drawer {
         display: grid;
         grid-template-rows: 0fr;
         opacity: 0;
@@ -14079,22 +14091,22 @@ window.__ModuleLoader__.load({
           opacity var(--motion-fast) var(--ease-out);
       }
 
-      .atlas-analytics-drawer.is-open {
+      :where(.dsh-llm-wiki) .atlas-analytics-drawer.is-open {
         grid-template-rows: 1fr;
         opacity: 1;
       }
 
-      .atlas-analytics-drawer__inner {
+      :where(.dsh-llm-wiki) .atlas-analytics-drawer__inner {
         overflow: hidden;
       }
 
-      .atlas-analytics-drawer.is-open .atlas-analytics-drawer__inner {
+      :where(.dsh-llm-wiki) .atlas-analytics-drawer.is-open .atlas-analytics-drawer__inner {
         padding-top: 2px;
         padding-bottom: 2px;
       }
 
       /* 艾宾浩斯记忆柔和胶囊 */
-      .atlas-memory-pill {
+      :where(.dsh-llm-wiki) .atlas-memory-pill {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -14107,48 +14119,48 @@ window.__ModuleLoader__.load({
         line-height: 1.4;
       }
 
-      .atlas-memory-pill i {
+      :where(.dsh-llm-wiki) .atlas-memory-pill i {
         width: 6px;
         height: 6px;
         border-radius: 999px;
         flex: none;
       }
 
-      .atlas-memory-pill[data-tier='anchored'] {
+      :where(.dsh-llm-wiki) .atlas-memory-pill[data-tier='anchored'] {
         color: var(--atlas-ok);
         background: color-mix(in srgb, var(--atlas-ok) 12%, transparent);
       }
 
-      .atlas-memory-pill[data-tier='fading'] {
+      :where(.dsh-llm-wiki) .atlas-memory-pill[data-tier='fading'] {
         color: var(--atlas-accent-ink);
         background: var(--atlas-accent-soft);
       }
 
       /* 知识库中栏列表里的微书签阅读印记 */
-      .atlas-read-mark {
+      :where(.dsh-llm-wiki) .atlas-read-mark {
         display: inline-flex;
         align-items: center;
         color: var(--atlas-muted);
         opacity: 0.72;
       }
 
-      .atlas-read-mark[data-tier='anchored'] {
+      :where(.dsh-llm-wiki) .atlas-read-mark[data-tier='anchored'] {
         color: var(--atlas-ok);
         opacity: 0.95;
       }
 
-      .atlas-read-mark[data-tier='fresh'] {
+      :where(.dsh-llm-wiki) .atlas-read-mark[data-tier='fresh'] {
         color: var(--atlas-chart-3);
         opacity: 0.9;
       }
 
-      .atlas-read-mark[data-tier='fading'] {
+      :where(.dsh-llm-wiki) .atlas-read-mark[data-tier='fading'] {
         color: var(--atlas-accent);
         opacity: 0.88;
       }
 
       /* 每日干货雷达：跨知识库联动卡片区 */
-      .atlas-radar-relations {
+      :where(.dsh-llm-wiki) .atlas-radar-relations {
         margin-top: 12px;
         padding: 10px 12px;
         border-radius: 10px;
@@ -14159,7 +14171,7 @@ window.__ModuleLoader__.load({
         gap: 8px;
       }
 
-      .atlas-radar-relations__head {
+      :where(.dsh-llm-wiki) .atlas-radar-relations__head {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -14168,7 +14180,7 @@ window.__ModuleLoader__.load({
         color: var(--atlas-accent-ink);
       }
 
-      .atlas-radar-relations__list {
+      :where(.dsh-llm-wiki) .atlas-radar-relations__list {
         list-style: none;
         margin: 0;
         padding: 0;
@@ -14177,7 +14189,7 @@ window.__ModuleLoader__.load({
         gap: 7px;
       }
 
-      .atlas-radar-relation-row {
+      :where(.dsh-llm-wiki) .atlas-radar-relation-row {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -14186,13 +14198,13 @@ window.__ModuleLoader__.load({
         line-height: 1.5;
       }
 
-      .atlas-radar-relation-reason {
+      :where(.dsh-llm-wiki) .atlas-radar-relation-reason {
         color: var(--atlas-muted);
         font-size: 11.5px;
       }
 
       /* 雷达空态 & 订阅源管理 */
-      .atlas-radar-empty {
+      :where(.dsh-llm-wiki) .atlas-radar-empty {
         flex: 1;
         min-height: 220px;
         display: flex;
@@ -14207,7 +14219,7 @@ window.__ModuleLoader__.load({
         border: 1px dashed var(--atlas-border-strong);
       }
 
-      .atlas-radar-empty__icon {
+      :where(.dsh-llm-wiki) .atlas-radar-empty__icon {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -14218,13 +14230,13 @@ window.__ModuleLoader__.load({
         color: var(--atlas-accent-ink);
       }
 
-      .atlas-radar-empty__title {
+      :where(.dsh-llm-wiki) .atlas-radar-empty__title {
         font-size: 14px;
         font-weight: 650;
         color: var(--atlas-ink);
       }
 
-      .atlas-radar-empty__hint {
+      :where(.dsh-llm-wiki) .atlas-radar-empty__hint {
         margin: 0;
         max-width: 400px;
         font-size: 12px;
@@ -14232,14 +14244,14 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .atlas-radar-empty__meta {
+      :where(.dsh-llm-wiki) .atlas-radar-empty__meta {
         margin: 0;
         font-size: 11px;
         color: var(--atlas-muted);
         opacity: 0.85;
       }
 
-      .atlas-radar-sources {
+      :where(.dsh-llm-wiki) .atlas-radar-sources {
         flex: 1;
         min-height: 0;
         display: flex;
@@ -14251,7 +14263,7 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--atlas-border);
       }
 
-      .atlas-radar-sources__bar {
+      :where(.dsh-llm-wiki) .atlas-radar-sources__bar {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -14261,7 +14273,7 @@ window.__ModuleLoader__.load({
         border-bottom: 1px solid var(--atlas-border);
       }
 
-      .atlas-radar-select {
+      :where(.dsh-llm-wiki) .atlas-radar-select {
         padding: 2px 6px;
         border-radius: 6px;
         border: 1px solid var(--atlas-border-strong);
@@ -14270,7 +14282,7 @@ window.__ModuleLoader__.load({
         font-size: 12px;
       }
 
-      .atlas-radar-source-list {
+      :where(.dsh-llm-wiki) .atlas-radar-source-list {
         list-style: none;
         margin: 0;
         padding: 0;
@@ -14283,7 +14295,7 @@ window.__ModuleLoader__.load({
         max-height: 160px;
       }
 
-      .atlas-radar-source-item {
+      :where(.dsh-llm-wiki) .atlas-radar-source-item {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -14294,7 +14306,7 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--atlas-border);
       }
 
-      .atlas-radar-source-del {
+      :where(.dsh-llm-wiki) .atlas-radar-source-del {
         appearance: none;
         display: inline-flex;
         align-items: center;
@@ -14308,12 +14320,12 @@ window.__ModuleLoader__.load({
         transition: background-color var(--motion-instant) var(--ease-out), color var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-radar-source-del:hover {
+      :where(.dsh-llm-wiki) .atlas-radar-source-del:hover {
         background: var(--atlas-well);
         color: var(--atlas-ink);
       }
 
-      .atlas-radar-add-form {
+      :where(.dsh-llm-wiki) .atlas-radar-add-form {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
@@ -14321,7 +14333,7 @@ window.__ModuleLoader__.load({
         border-top: 1px solid var(--atlas-border);
       }
 
-      .atlas-radar-input {
+      :where(.dsh-llm-wiki) .atlas-radar-input {
         flex: 1 1 130px;
         min-width: 0;
         padding: 5px 8px;
@@ -14332,12 +14344,12 @@ window.__ModuleLoader__.load({
         font-size: 12px;
       }
 
-      .atlas-radar-input.is-url {
+      :where(.dsh-llm-wiki) .atlas-radar-input.is-url {
         flex: 2 1 200px;
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .atlas-analytics-drawer {
+        :where(.dsh-llm-wiki) .atlas-analytics-drawer {
           transition: none;
         }
       }
@@ -14347,26 +14359,26 @@ window.__ModuleLoader__.load({
        * v2.1 全宽沉浸精读主舞台 + 雷达 2 列编辑台 + 统计透视收纳标签阵
        * ================================================================ */
 
-      .atlas-home__hero.is-fullwidth {
+      :where(.dsh-llm-wiki) .atlas-home__hero.is-fullwidth {
         grid-template-columns: minmax(0, 1fr);
       }
 
       /* 严格控制主舞台高度，确保一屏同时容纳「每日干货主舞台 + 行业脉动滚动条 + 4 卡成长条」 */
-      .atlas-home__hero.is-fullwidth .atlas-feed-card {
+      :where(.dsh-llm-wiki) .atlas-home__hero.is-fullwidth .atlas-feed-card {
         height: 428px;
         min-height: 400px;
         max-height: 438px;
       }
 
-      .atlas-home__hero.is-fullwidth .atlas-feed-stage {
+      :where(.dsh-llm-wiki) .atlas-home__hero.is-fullwidth .atlas-feed-stage {
         min-height: 0;
       }
 
-      .atlas-home__hero.is-fullwidth .atlas-feed-scroller {
+      :where(.dsh-llm-wiki) .atlas-home__hero.is-fullwidth .atlas-feed-scroller {
         padding: 16px 20px 22px;
       }
 
-      .atlas-editorial-split {
+      :where(.dsh-llm-wiki) .atlas-editorial-split {
         display: grid;
         grid-template-columns: minmax(0, 1.55fr) minmax(250px, 1fr);
         gap: 22px;
@@ -14374,34 +14386,34 @@ window.__ModuleLoader__.load({
       }
 
       @media (max-width: 860px) {
-        .atlas-editorial-split {
+        :where(.dsh-llm-wiki) .atlas-editorial-split {
           grid-template-columns: minmax(0, 1fr);
           gap: 14px;
         }
       }
 
-      .atlas-editorial-main {
+      :where(.dsh-llm-wiki) .atlas-editorial-main {
         display: flex;
         flex-direction: column;
         gap: 13px;
         min-width: 0;
       }
 
-      .atlas-editorial-aside {
+      :where(.dsh-llm-wiki) .atlas-editorial-aside {
         display: flex;
         flex-direction: column;
         gap: 10px;
         min-width: 0;
       }
 
-      .atlas-feed-item-title.is-editorial {
+      :where(.dsh-llm-wiki) .atlas-feed-item-title.is-editorial {
         font-size: 19px;
         line-height: 1.42;
         letter-spacing: -0.015em;
         margin: 0;
       }
 
-      .atlas-problem-callout {
+      :where(.dsh-llm-wiki) .atlas-problem-callout {
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -14411,7 +14423,7 @@ window.__ModuleLoader__.load({
         background: var(--atlas-well);
       }
 
-      .atlas-problem-callout__label {
+      :where(.dsh-llm-wiki) .atlas-problem-callout__label {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -14421,26 +14433,26 @@ window.__ModuleLoader__.load({
         color: var(--atlas-accent-ink);
       }
 
-      .atlas-problem-callout__text {
+      :where(.dsh-llm-wiki) .atlas-problem-callout__text {
         margin: 0;
         font-size: 13px;
         line-height: 1.62;
         color: var(--atlas-ink);
       }
 
-      .atlas-feed-bullets.is-editorial {
+      :where(.dsh-llm-wiki) .atlas-feed-bullets.is-editorial {
         gap: 10px;
         font-size: 13.5px;
         line-height: 1.72;
       }
 
-      .atlas-radar-relations.is-sidebar {
+      :where(.dsh-llm-wiki) .atlas-radar-relations.is-sidebar {
         margin-top: 0;
         padding: 13px 14px;
         gap: 10px;
       }
 
-      .atlas-radar-relation-card {
+      :where(.dsh-llm-wiki) .atlas-radar-relation-card {
         display: flex;
         flex-direction: column;
         gap: 5px;
@@ -14450,14 +14462,14 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--atlas-border);
       }
 
-      .atlas-radar-relation-card .atlas-radar-relation-reason {
+      :where(.dsh-llm-wiki) .atlas-radar-relation-card .atlas-radar-relation-reason {
         margin: 0;
         font-size: 12px;
         line-height: 1.55;
         color: var(--atlas-muted);
       }
 
-      .atlas-radar-spec-note {
+      :where(.dsh-llm-wiki) .atlas-radar-spec-note {
         padding: 8px 12px;
         border-radius: 8px;
         background: transparent;
@@ -14467,27 +14479,27 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .atlas-radar-spec-note strong {
+      :where(.dsh-llm-wiki) .atlas-radar-spec-note strong {
         color: var(--atlas-ink-soft);
         font-weight: 600;
       }
 
-      .atlas-radar-sources {
+      :where(.dsh-llm-wiki) .atlas-radar-sources {
         min-height: 350px;
       }
 
-      .atlas-radar-source-list {
+      :where(.dsh-llm-wiki) .atlas-radar-source-list {
         max-height: 230px;
       }
 
       /* 统计透视抽屉：上方宽幅高频标签阵 + 下方 3 张 Bento 图表 */
-      .atlas-analytics-stack {
+      :where(.dsh-llm-wiki) .atlas-analytics-stack {
         display: flex;
         flex-direction: column;
         gap: 14px;
       }
 
-      .atlas-analytics-matrix-wrap .atlas-matrix-card {
+      :where(.dsh-llm-wiki) .atlas-analytics-matrix-wrap .atlas-matrix-card {
         height: 232px;
         min-height: 232px;
       }
@@ -14496,7 +14508,7 @@ window.__ModuleLoader__.load({
        * v2.3 方案 A 每日干货双栏精读台 + 行业脉动横滚条 + 精修正文决策页
        * ================================================================ */
 
-      .atlas-radar-desk {
+      :where(.dsh-llm-wiki) .atlas-radar-desk {
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -14504,7 +14516,7 @@ window.__ModuleLoader__.load({
         min-height: 0;
       }
 
-      .atlas-radar-desk__bar {
+      :where(.dsh-llm-wiki) .atlas-radar-desk__bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -14512,7 +14524,7 @@ window.__ModuleLoader__.load({
         gap: 8px;
       }
 
-      .atlas-radar-date {
+      :where(.dsh-llm-wiki) .atlas-radar-date {
         display: inline-flex;
         align-items: center;
         gap: 2px;
@@ -14522,7 +14534,7 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--atlas-border);
       }
 
-      .atlas-radar-date__btn {
+      :where(.dsh-llm-wiki) .atlas-radar-date__btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -14534,17 +14546,17 @@ window.__ModuleLoader__.load({
         transition: background-color var(--motion-instant) var(--ease-out), color var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-radar-date__btn:hover:not(:disabled) {
+      :where(.dsh-llm-wiki) .atlas-radar-date__btn:hover:not(:disabled) {
         background: var(--atlas-card);
         color: var(--atlas-ink);
       }
 
-      .atlas-radar-date__btn:disabled {
+      :where(.dsh-llm-wiki) .atlas-radar-date__btn:disabled {
         opacity: 0.35;
         cursor: not-allowed;
       }
 
-      .atlas-radar-date__select {
+      :where(.dsh-llm-wiki) .atlas-radar-date__select {
         appearance: none;
         border: 0;
         background: transparent;
@@ -14556,7 +14568,7 @@ window.__ModuleLoader__.load({
       }
 
       /* 左 32% 极简标题目录 + 右 68% shawn. 质感单卡 */
-      .atlas-radar-split {
+      :where(.dsh-llm-wiki) .atlas-radar-split {
         display: grid;
         grid-template-columns: minmax(210px, 32%) minmax(0, 1fr);
         gap: 12px;
@@ -14565,12 +14577,12 @@ window.__ModuleLoader__.load({
       }
 
       @media (max-width: 820px) {
-        .atlas-radar-split {
+        :where(.dsh-llm-wiki) .atlas-radar-split {
           grid-template-columns: minmax(0, 1fr);
         }
       }
 
-      .atlas-radar-split__list {
+      :where(.dsh-llm-wiki) .atlas-radar-split__list {
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -14582,7 +14594,7 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--atlas-border);
       }
 
-      .atlas-radar-toc-item {
+      :where(.dsh-llm-wiki) .atlas-radar-toc-item {
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -14598,21 +14610,21 @@ window.__ModuleLoader__.load({
           box-shadow var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-radar-toc-item:hover {
+      :where(.dsh-llm-wiki) .atlas-radar-toc-item:hover {
         background: color-mix(in srgb, var(--atlas-card) 72%, transparent);
       }
 
-      .atlas-radar-toc-item.is-selected {
+      :where(.dsh-llm-wiki) .atlas-radar-toc-item.is-selected {
         background: var(--atlas-card);
         border-color: var(--atlas-border-strong);
         box-shadow: var(--atlas-shadow-card);
       }
 
-      .atlas-radar-toc-item.is-processed {
+      :where(.dsh-llm-wiki) .atlas-radar-toc-item.is-processed {
         opacity: 0.56;
       }
 
-      .atlas-radar-toc-item__title {
+      :where(.dsh-llm-wiki) .atlas-radar-toc-item__title {
         font-size: 12.5px;
         font-weight: 600;
         line-height: 1.42;
@@ -14623,11 +14635,11 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .atlas-radar-toc-item.is-selected .atlas-radar-toc-item__title {
+      :where(.dsh-llm-wiki) .atlas-radar-toc-item.is-selected .atlas-radar-toc-item__title {
         color: var(--atlas-accent-ink);
       }
 
-      .atlas-radar-toc-item__meta {
+      :where(.dsh-llm-wiki) .atlas-radar-toc-item__meta {
         display: flex;
         align-items: center;
         gap: 5px;
@@ -14636,7 +14648,7 @@ window.__ModuleLoader__.load({
         min-width: 0;
       }
 
-      .atlas-radar-toc-item__dot {
+      :where(.dsh-llm-wiki) .atlas-radar-toc-item__dot {
         width: 6px;
         height: 6px;
         border-radius: 999px;
@@ -14645,7 +14657,7 @@ window.__ModuleLoader__.load({
         flex: none;
       }
 
-      .atlas-radar-split__stage {
+      :where(.dsh-llm-wiki) .atlas-radar-split__stage {
         display: flex;
         flex-direction: column;
         min-height: 0;
@@ -14656,26 +14668,26 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .atlas-radar-preview-content {
+      :where(.dsh-llm-wiki) .atlas-radar-preview-content {
         display: flex;
         flex-direction: column;
         gap: 13px;
         max-width: 68ch;
       }
 
-      .atlas-radar-preview-guide {
+      :where(.dsh-llm-wiki) .atlas-radar-preview-guide {
         margin: 0;
         font-size: 14px;
         line-height: 1.78;
         color: var(--atlas-ink-soft);
       }
 
-      .atlas-feed-scroller.is-radar-preview {
+      :where(.dsh-llm-wiki) .atlas-feed-scroller.is-radar-preview {
         padding: 18px 22px 24px;
       }
 
       /* 非知识类「行业脉动横滚条」（36px 暖石细栏 + 左右羽化遮罩） */
-      .atlas-ticker {
+      :where(.dsh-llm-wiki) .atlas-ticker {
         height: 36px;
         display: flex;
         align-items: center;
@@ -14690,7 +14702,7 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .atlas-ticker__badge {
+      :where(.dsh-llm-wiki) .atlas-ticker__badge {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -14704,7 +14716,7 @@ window.__ModuleLoader__.load({
         flex: none;
       }
 
-      .atlas-ticker__window {
+      :where(.dsh-llm-wiki) .atlas-ticker__window {
         flex: 1;
         min-width: 0;
         overflow: hidden;
@@ -14712,13 +14724,13 @@ window.__ModuleLoader__.load({
         -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
       }
 
-      .atlas-ticker__track {
+      :where(.dsh-llm-wiki) .atlas-ticker__track {
         display: flex;
         width: max-content;
         animation: atlas-ticker-scroll 78s linear infinite;
       }
 
-      .atlas-ticker__set {
+      :where(.dsh-llm-wiki) .atlas-ticker__set {
         display: flex;
         align-items: center;
         gap: 26px;
@@ -14726,7 +14738,7 @@ window.__ModuleLoader__.load({
         white-space: nowrap;
       }
 
-      .atlas-ticker__item {
+      :where(.dsh-llm-wiki) .atlas-ticker__item {
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -14735,11 +14747,11 @@ window.__ModuleLoader__.load({
         transition: color var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-ticker__item:hover {
+      :where(.dsh-llm-wiki) .atlas-ticker__item:hover {
         color: var(--atlas-accent-ink);
       }
 
-      .atlas-ticker__cat {
+      :where(.dsh-llm-wiki) .atlas-ticker__cat {
         font-style: normal;
         font-size: 10.5px;
         font-weight: 600;
@@ -14749,12 +14761,12 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .atlas-ticker__cat[data-cat='ai-models'] {
+      :where(.dsh-llm-wiki) .atlas-ticker__cat[data-cat='ai-models'] {
         color: var(--atlas-accent-ink);
         background: var(--atlas-accent-soft);
       }
 
-      .atlas-ticker__empty {
+      :where(.dsh-llm-wiki) .atlas-ticker__empty {
         flex: 1;
         min-width: 0;
         font-size: 11.5px;
@@ -14764,14 +14776,14 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
       }
 
-      .atlas-ticker__controls {
+      :where(.dsh-llm-wiki) .atlas-ticker__controls {
         display: inline-flex;
         align-items: center;
         gap: 2px;
         flex: none;
       }
 
-      .atlas-ticker__ctrl {
+      :where(.dsh-llm-wiki) .atlas-ticker__ctrl {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -14783,12 +14795,12 @@ window.__ModuleLoader__.load({
         transition: background-color var(--motion-instant) var(--ease-out), color var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-ticker__ctrl:hover {
+      :where(.dsh-llm-wiki) .atlas-ticker__ctrl:hover {
         background: var(--atlas-well);
         color: var(--atlas-ink);
       }
 
-      .atlas-ticker:hover .atlas-ticker__track,
+      :where(.dsh-llm-wiki) .atlas-ticker:hover .atlas-ticker__track,:where(.dsh-llm-wiki)
       .atlas-ticker.is-paused .atlas-ticker__track {
         animation-play-state: paused;
       }
@@ -14800,7 +14812,7 @@ window.__ModuleLoader__.load({
       }
 
       /* 正文精读与决策页（统一 Warm Stone & Terracotta 精致视觉） */
-      .atlas-reader {
+      :where(.dsh-llm-wiki) .atlas-reader {
         display: flex;
         flex-direction: column;
         gap: 18px;
@@ -14808,7 +14820,7 @@ window.__ModuleLoader__.load({
         padding-bottom: 32px;
       }
 
-      .atlas-reader__topbar {
+      :where(.dsh-llm-wiki) .atlas-reader__topbar {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -14818,7 +14830,7 @@ window.__ModuleLoader__.load({
         border-bottom: 1px solid var(--atlas-border);
       }
 
-      .atlas-reader__meta {
+      :where(.dsh-llm-wiki) .atlas-reader__meta {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -14827,13 +14839,13 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .atlas-reader__links {
+      :where(.dsh-llm-wiki) .atlas-reader__links {
         display: flex;
         align-items: center;
         gap: 6px;
       }
 
-      .atlas-reader__title {
+      :where(.dsh-llm-wiki) .atlas-reader__title {
         margin: 0;
         font-size: 24px;
         font-weight: 700;
@@ -14842,13 +14854,13 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink);
       }
 
-      .atlas-reader__orig-title {
+      :where(.dsh-llm-wiki) .atlas-reader__orig-title {
         margin: -10px 0 0;
         font-size: 13px;
         color: var(--atlas-muted);
       }
 
-      .atlas-reader__decision {
+      :where(.dsh-llm-wiki) .atlas-reader__decision {
         display: flex;
         flex-direction: column;
         gap: 12px;
@@ -14859,7 +14871,7 @@ window.__ModuleLoader__.load({
         box-shadow: var(--atlas-shadow-card);
       }
 
-      .atlas-reader__decision-head {
+      :where(.dsh-llm-wiki) .atlas-reader__decision-head {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -14867,7 +14879,7 @@ window.__ModuleLoader__.load({
         gap: 10px;
       }
 
-      .atlas-reader__decision-label {
+      :where(.dsh-llm-wiki) .atlas-reader__decision-label {
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -14876,14 +14888,14 @@ window.__ModuleLoader__.load({
         color: var(--atlas-accent-ink);
       }
 
-      .atlas-reader__actions {
+      :where(.dsh-llm-wiki) .atlas-reader__actions {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 8px;
       }
 
-      .atlas-reader__reason,
+      :where(.dsh-llm-wiki) .atlas-reader__reason,:where(.dsh-llm-wiki)
       .atlas-reader__summary {
         margin: 0;
         font-size: 13.5px;
@@ -14891,11 +14903,11 @@ window.__ModuleLoader__.load({
         color: var(--atlas-ink-soft);
       }
 
-      .atlas-reader__reason strong {
+      :where(.dsh-llm-wiki) .atlas-reader__reason strong {
         color: var(--atlas-ink);
       }
 
-      .atlas-reader__analysis {
+      :where(.dsh-llm-wiki) .atlas-reader__analysis {
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -14903,7 +14915,7 @@ window.__ModuleLoader__.load({
         border-top: 1px solid var(--atlas-border);
       }
 
-      .atlas-reader__relations {
+      :where(.dsh-llm-wiki) .atlas-reader__relations {
         list-style: none;
         margin: 0;
         padding: 0;
@@ -14912,7 +14924,7 @@ window.__ModuleLoader__.load({
         gap: 8px;
       }
 
-      .atlas-reader__rel-row {
+      :where(.dsh-llm-wiki) .atlas-reader__rel-row {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -14923,30 +14935,30 @@ window.__ModuleLoader__.load({
         font-size: 12.5px;
       }
 
-      .atlas-reader__rel-reason {
+      :where(.dsh-llm-wiki) .atlas-reader__rel-reason {
         color: var(--atlas-muted);
         font-size: 12px;
       }
 
-      .atlas-reader__muted {
+      :where(.dsh-llm-wiki) .atlas-reader__muted {
         margin: 0;
         font-size: 12.5px;
         color: var(--atlas-muted);
       }
 
-      .atlas-reader__layout {
+      :where(.dsh-llm-wiki) .atlas-reader__layout {
         display: grid;
         grid-template-columns: 200px minmax(0, 1fr);
         gap: 28px;
         align-items: start;
       }
 
-      .atlas-reader__layout.no-toc {
+      :where(.dsh-llm-wiki) .atlas-reader__layout.no-toc {
         display: block;
         max-width: 820px;
       }
 
-      .atlas-reader__toc {
+      :where(.dsh-llm-wiki) .atlas-reader__toc {
         position: sticky;
         top: 16px;
         display: flex;
@@ -14960,14 +14972,14 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--atlas-border);
       }
 
-      .atlas-reader__toc-title {
+      :where(.dsh-llm-wiki) .atlas-reader__toc-title {
         font-size: 11.5px;
         font-weight: 650;
         color: var(--atlas-muted);
         padding: 2px 6px 6px;
       }
 
-      .atlas-reader__toc-btn {
+      :where(.dsh-llm-wiki) .atlas-reader__toc-btn {
         text-align: left;
         padding: 5px 8px;
         border-radius: 7px;
@@ -14978,18 +14990,18 @@ window.__ModuleLoader__.load({
         transition: background-color var(--motion-instant) var(--ease-out), color var(--motion-instant) var(--ease-out);
       }
 
-      .atlas-reader__toc-btn:hover {
+      :where(.dsh-llm-wiki) .atlas-reader__toc-btn:hover {
         background: var(--atlas-well);
         color: var(--atlas-ink);
       }
 
-      .atlas-reader__toc-btn.is-active {
+      :where(.dsh-llm-wiki) .atlas-reader__toc-btn.is-active {
         background: var(--atlas-accent-soft);
         color: var(--atlas-accent-ink);
         font-weight: 600;
       }
 
-      .atlas-reader__body {
+      :where(.dsh-llm-wiki) .atlas-reader__body {
         min-width: 0;
         display: flex;
         flex-direction: column;
@@ -15001,7 +15013,7 @@ window.__ModuleLoader__.load({
         box-shadow: var(--atlas-shadow-card);
       }
 
-      .atlas-reader__guide-box {
+      :where(.dsh-llm-wiki) .atlas-reader__guide-box {
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -15011,14 +15023,14 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--atlas-border);
       }
 
-      .atlas-reader__guide-box p {
+      :where(.dsh-llm-wiki) .atlas-reader__guide-box p {
         margin: 0;
         font-size: 14px;
         line-height: 1.75;
         color: var(--atlas-ink);
       }
 
-      .atlas-reader__guide-label {
+      :where(.dsh-llm-wiki) .atlas-reader__guide-label {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -15027,18 +15039,18 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .atlas-reader__lang-bar {
+      :where(.dsh-llm-wiki) .atlas-reader__lang-bar {
         display: flex;
         align-items: center;
       }
 
-      .atlas-reader__markdown {
+      :where(.dsh-llm-wiki) .atlas-reader__markdown {
         font-size: 14.5px;
         line-height: 1.85;
         color: var(--atlas-ink);
       }
 
-      .atlas-reader__external-note {
+      :where(.dsh-llm-wiki) .atlas-reader__external-note {
         display: flex;
         flex-direction: column;
         align-items: flex-start;
@@ -15051,15 +15063,15 @@ window.__ModuleLoader__.load({
         color: var(--atlas-muted);
       }
 
-      .atlas-reader__external-note p {
+      :where(.dsh-llm-wiki) .atlas-reader__external-note p {
         margin: 0;
       }
 
       @media (max-width: 820px) {
-        .atlas-reader__layout {
+        :where(.dsh-llm-wiki) .atlas-reader__layout {
           display: block;
         }
-        .atlas-reader__toc {
+        :where(.dsh-llm-wiki) .atlas-reader__toc {
           position: static;
           max-height: 160px;
           margin-bottom: 16px;
@@ -15067,21 +15079,21 @@ window.__ModuleLoader__.load({
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .atlas-ticker__window {
+        :where(.dsh-llm-wiki) .atlas-ticker__window {
           overflow-x: auto;
           mask-image: none;
           -webkit-mask-image: none;
         }
-        .atlas-ticker__track {
+        :where(.dsh-llm-wiki) .atlas-ticker__track {
           animation: none;
         }
-        .atlas-ticker__set[aria-hidden='true'] {
+        :where(.dsh-llm-wiki) .atlas-ticker__set[aria-hidden='true'] {
           display: none;
         }
       }
 
       @media (prefers-reduced-motion: no-preference) {
-        .atlas-reader {
+        :where(.dsh-llm-wiki) .atlas-reader {
           animation: atlas-reader-enter 180ms var(--ease-out) both;
         }
         @keyframes atlas-reader-enter {
@@ -15101,7 +15113,7 @@ window.__ModuleLoader__.load({
        * Markdown 图片块与带复制键的代码块（雷达正文页 & 知识库通用）
        * ================================================================ */
 
-      .dsh-llm-wiki__md-figure {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-figure {
         margin: 16px 0;
         display: flex;
         flex-direction: column;
@@ -15109,7 +15121,7 @@ window.__ModuleLoader__.load({
         gap: 6px;
       }
 
-      .dsh-llm-wiki__md-img-link {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-img-link {
         display: block;
         max-width: 100%;
         border-radius: 12px;
@@ -15120,24 +15132,24 @@ window.__ModuleLoader__.load({
         transition: border-color var(--motion-instant) var(--ease-out);
       }
 
-      .dsh-llm-wiki__md-img-link:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-img-link:hover {
         border-color: var(--atlas-border-strong);
       }
 
-      .dsh-llm-wiki__md-img {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-img {
         display: block;
         max-width: 100%;
         height: auto;
         margin: 0 auto;
       }
 
-      .dsh-llm-wiki__md-figcaption {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-figcaption {
         font-size: 12px;
         color: var(--atlas-muted);
         text-align: center;
       }
 
-      .dsh-llm-wiki__md-codeblock {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-codeblock {
         margin: 14px 0;
         border-radius: 12px;
         border: 1px solid var(--atlas-border);
@@ -15145,7 +15157,7 @@ window.__ModuleLoader__.load({
         overflow: hidden;
       }
 
-      .dsh-llm-wiki__md-codehead {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-codehead {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -15155,14 +15167,14 @@ window.__ModuleLoader__.load({
         background: var(--atlas-well);
       }
 
-      .dsh-llm-wiki__md-codelang {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-codelang {
         font-size: 11.5px;
         font-weight: 600;
         color: var(--atlas-muted);
         text-transform: lowercase;
       }
 
-      .dsh-llm-wiki__md-copy {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-copy {
         display: inline-flex;
         align-items: center;
         gap: 4px;
@@ -15180,18 +15192,18 @@ window.__ModuleLoader__.load({
           border-color var(--motion-instant) var(--ease-out);
       }
 
-      .dsh-llm-wiki__md-copy:hover {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-copy:hover {
         border-color: var(--atlas-border-strong);
         color: var(--atlas-ink);
       }
 
-      .dsh-llm-wiki__md-copy.is-copied {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-copy.is-copied {
         border-color: color-mix(in srgb, var(--atlas-ok) 45%, transparent);
         background: color-mix(in srgb, var(--atlas-ok) 12%, transparent);
         color: var(--atlas-ok);
       }
 
-      .dsh-llm-wiki__md-codeblock .dsh-llm-wiki__md-pre {
+      :where(.dsh-llm-wiki) .dsh-llm-wiki__md-codeblock .dsh-llm-wiki__md-pre {
         margin: 0;
         border: 0;
         border-radius: 0;

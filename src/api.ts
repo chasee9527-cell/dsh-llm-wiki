@@ -80,7 +80,7 @@ export type VaultMeta = {
   mtimeMs: number
 }
 
-export type VaultList = { total: number; items: VaultMeta[] }
+export type VaultList = { total: number; truncated: boolean; items: VaultMeta[] }
 
 export type VaultTreeNode = {
   id: string
@@ -526,6 +526,7 @@ export function postRadarDecide(
   relPath: string | null
   boardUpdated: boolean
   fullTextFetched?: boolean
+  contentProvenance?: 'extracted' | 'summary'
   distilledBy?: string | null
   radar: RadarData
 }> {

@@ -1,3 +1,4 @@
+import { safeMarkdownUrl } from './url-safety.mjs'
 import React from 'react'
 import { RiCheckLine, RiFileCopyLine } from '@remixicon/react'
 
@@ -103,7 +104,7 @@ function renderInline(text: string, ctx: MarkdownContext, keyPrefix: string): Re
 
     if (token.startsWith('![')) {
       const img = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(token)
-      if (!img) {
+      if (!img || !safeMarkdownUrl(img[2], true)) {
         nodes.push(token)
       } else {
         nodes.push(
@@ -143,7 +144,7 @@ function renderInline(text: string, ctx: MarkdownContext, keyPrefix: string): Re
       )
     } else if (token.startsWith('[')) {
       const link = /^\[([^\]]*)\]\(([^)\s]+)\)$/.exec(token)
-      if (!link) {
+      if (!link || !safeMarkdownUrl(link[2])) {
         nodes.push(token)
       } else {
         nodes.push(

@@ -61,11 +61,14 @@
     "@tailwindcss/postcss": "^4.3.5",
     "react-aria-components": "^1.22.1",
     "tailwind-merge": "^3.7.1",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@tailwindcss/node": "^4.1.0",
     "@tailwindcss/oxide": "^4.1.0",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.25.0",
+    "postcss": "^8.5.34",
+    "postcss-selector-parser": "^7.2.1"
   }
 }

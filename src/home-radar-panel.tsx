@@ -97,8 +97,8 @@ export function HomeRadarPanel({
       onRefreshRadar()
       if (action === 'ingest') {
         onVaultChanged()
-        const detailHint = res.fullTextFetched
-          ? '已抓取全文并按 6 段式规范精编入库'
+        const detailHint = res.contentProvenance === 'extracted'
+          ? '已提取网页正文并按 6 段式规范精编入库'
           : '已按 6 段式规范基于公开摘要入库（原站受限已标注）'
         onToast({
           tone: 'success',

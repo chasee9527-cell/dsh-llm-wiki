@@ -174,10 +174,10 @@ export function VaultTab({
   const currentPage = Math.min(page, pageCount - 1)
   const slice = items.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE)
 
-  const activeRel = selected && items.some((item) => item.relPath === selected) ? selected : items[0]?.relPath ?? null
+  const activeRel = selected ?? (!listing.busy && !openRelPath ? items[0]?.relPath ?? null : null)
   React.useEffect(() => {
-    if (activeRel && activeRel !== selected) setSelected(activeRel)
-  }, [activeRel, selected])
+    if (!openRelPath && activeRel && activeRel !== selected) setSelected(activeRel)
+  }, [activeRel, selected, openRelPath])
 
   const currentDoc = doc.state.status === 'ready' ? doc.state.data : null
 

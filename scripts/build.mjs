@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { compile } from '@tailwindcss/node'
 import { Scanner } from '@tailwindcss/oxide'
+import postcss from 'postcss'
+import selectorParser from 'postcss-selector-parser'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
@@ -49,7 +51,21 @@ const [boardUiCss, customCss] = await Promise.all([
   readFile(resolve(srcDir, 'styles.css'), 'utf8'),
 ])
 
-const combinedCss = `${boardUiCss}\n\n/* ---------- Atlas Custom Styles ---------- */\n${customCss}`
+const cssTree = postcss.parse(`${boardUiCss}\n${customCss}`)
+cssTree.walkRules(rule => {
+  if (rule.parent?.type === 'atrule' && /keyframes$/i.test(rule.parent.name)) return
+  // Nested selectors are already inside a scoped parent.
+  for (let ancestor = rule.parent; ancestor; ancestor = ancestor.parent) if (ancestor.type === 'rule') return
+  rule.selector = selectorParser(selectors => {
+    selectors.each(selector => {
+      const first = selector.nodes.find(node => node.type !== 'comment')
+      if (first?.type === 'class' && first.value === 'dsh-llm-wiki') return
+      selector.prepend(selectorParser.combinator({ value: ' ' }))
+      selector.prepend(selectorParser.pseudo({ value: ':where', nodes: [selectorParser.selector({ nodes: [selectorParser.className({ value: 'dsh-llm-wiki' })] })] }))
+    })
+  }).processSync(rule.selector)
+})
+const combinedCss = cssTree.toString().replace(/[ \t]+$/gm, '')
 
 const result = await build({
   entryPoints: [resolve(srcDir, 'entry.tsx')],
@@ -86,7 +102,7 @@ const result = await build({
     },
   ],
   external: ['react', 'react-dom'],
-  legalComments: 'none',
+  legalComments: 'eof',
   charset: 'utf8',
   logLevel: 'warning',
 })

@@ -17,9 +17,9 @@
  *      R >= 0.30 → fading  (渐渐淡去 · 适合温故)
  *      R <  0.30 → dormant (久未重温)
  */
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
 
+import { atomicWrite, withFileLock } from './storage.mjs'
 import { normalizeRelPath } from './vault.mjs'
 
 export const SKIM_THRESHOLD_SEC = 20
@@ -33,7 +33,6 @@ const EMPTY_STORE = () => ({
   docs: {},
 })
 
-let writeChain = Promise.resolve()
 
 async function readStore(filePath) {
   if (!filePath) return EMPTY_STORE()
@@ -54,15 +53,7 @@ async function readStore(filePath) {
 }
 
 async function saveStore(filePath, data) {
-  await mkdir(dirname(filePath), { recursive: true })
-  const temp = `${filePath}.${process.pid}.${Date.now()}.tmp`
-  try {
-    await writeFile(temp, JSON.stringify(data, null, 2) + '\n', 'utf8')
-    await rename(temp, filePath)
-  } catch (error) {
-    await unlink(temp).catch(() => {})
-    throw error
-  }
+  await atomicWrite(filePath, JSON.stringify(data, null, 2) + '\n')
 }
 
 /** 计算单篇文档当前的艾宾浩斯记忆状态（纯函数，完全透明可解释）。 */
@@ -181,7 +172,7 @@ export async function readTelemetry(filePath) {
  * 串行写入防止并发竞态；小于 20s 的单次会话（且无法与 30 分钟内会话合并达标）静默忽略。
  */
 export function recordReadingSession(filePath, input = {}) {
-  const task = writeChain.then(async () => {
+  const task = withFileLock(filePath, async () => {
     const relPath = normalizeRelPath(input.relPath)
     const activeSec = Math.max(0, Math.min(7200, Math.round(Number(input.activeSec ?? 0))))
     const maxScrollPct = Math.max(0, Math.min(100, Math.round(Number(input.maxScrollPct ?? 0))))
@@ -262,6 +253,5 @@ export function recordReadingSession(filePath, input = {}) {
     }
   })
 
-  writeChain = task.catch(() => {})
   return task
 }

@@ -62,8 +62,10 @@ function absolutePath(value) {
 
 function cleanRelDir(value) {
   if (typeof value !== 'string') return null
-  const trimmed = value.trim().replace(/^\/+|\/+$/g, '')
-  return trimmed ? trimmed : null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (trimmed.includes('\0') || isAbsolute(trimmed) || /^[A-Za-z]:/.test(trimmed) || trimmed.startsWith('\\') || trimmed.split(/[\\/]/).includes('..')) throw new Error('paths overrides must be safe relative paths')
+  return trimmed.replace(/\\/g, '/').replace(/\/+$/g, '')
 }
 
 function cleanString(value) {
@@ -189,6 +191,7 @@ export function resolveConfig(raw = {}, warn = () => {}) {
     telemetryFile,
     radarFile,
     assistantRole,
+    allowPrivateRadarUrls: source.allowPrivateRadarUrls === true,
     paths,
   }
 }

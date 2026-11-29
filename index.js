@@ -276,7 +276,7 @@ export function apply(ctx, config = {}) {
 
     if (suffix === '/radar/item') {
       if (method !== 'GET') return methodNotAllowed(res, ['GET'])
-      return sendJson(res, 200, await getRadarItem({ ctx, radarFile: settings.radarFile, id: param(url, 'id'), date: param(url, 'date') }))
+      return sendJson(res, 200, await getRadarItem({ ctx, radarFile: settings.radarFile, id: param(url, 'id'), date: param(url, 'date'), allowPrivateRadarUrls: settings.allowPrivateRadarUrls }))
     }
 
     if (suffix === '/radar/analyze') {
@@ -291,6 +291,7 @@ export function apply(ctx, config = {}) {
           preset: settings.preset,
           paths: settings.paths,
           assistantRole: settings.assistantRole,
+          allowPrivateRadarUrls: settings.allowPrivateRadarUrls,
           radarFile: settings.radarFile,
           id: body?.id,
           date: body?.date,
@@ -310,6 +311,7 @@ export function apply(ctx, config = {}) {
           preset: settings.preset,
           paths: settings.paths,
           assistantRole: settings.assistantRole,
+          allowPrivateRadarUrls: settings.allowPrivateRadarUrls,
           radarFile: settings.radarFile,
           manual: true,
         }),
@@ -342,6 +344,7 @@ export function apply(ctx, config = {}) {
           preset: settings.preset,
           paths: settings.paths,
           assistantRole: settings.assistantRole,
+          allowPrivateRadarUrls: settings.allowPrivateRadarUrls,
           radarFile: settings.radarFile,
           id: body?.id,
           action: body?.action,

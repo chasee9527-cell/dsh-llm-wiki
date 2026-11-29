@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.data'])
-const SKIP_FILES = new Set(['client.js', 'package-lock.json', 'scan-privacy.mjs'])
+const SKIP_FILES = new Set(['package-lock.json', 'scan-privacy.mjs'])
 const TEXT_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.json', '.md', '.yml', '.yaml', '.css', '.svg', '.txt', ''])
 
 const RULES = [
@@ -19,6 +19,8 @@ const RULES = [
   { name: 'private repo reference', regex: /ai-knowledge-atlas|ai-pm-atlas/gi },
   { name: 'private vault typo', regex: /Obisdian\s+vault/gi },
   { name: 'private interview strings', regex: /AI产品经理求职|面试逐字稿|progress\.json|edits\.json/g },
+  { name: 'private key', regex: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g },
+  { name: 'credential assignment', regex: /(?:api[_-]?key|access[_-]?token|secret[_-]?key)\s*[:=]\s*['"][A-Za-z0-9_\-]{24,}['"]/gi },
   { name: 'potential API secret', regex: /\b(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z\-_]{30,})\b/g },
   { name: 'phone number pattern', regex: /(?<!\d)1[3-9]\d{9}(?!\d)/g },
 ]

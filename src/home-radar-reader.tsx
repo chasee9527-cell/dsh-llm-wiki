@@ -120,8 +120,8 @@ export function HomeRadarReader({
         onChanged()
         onToast({
           tone: result.boardUpdated ? 'success' : 'warn',
-          message: result.fullTextFetched
-            ? '已基于全文按 6 段式规范精编入库并更新看板'
+          message: result.contentProvenance === 'extracted'
+            ? (result.boardUpdated ? '已基于提取正文精编入库并更新看板' : '已基于提取正文精编入库，看板未更新')
             : result.boardUpdated
               ? '已按 6 段式规范基于公开导读入库并更新看板'
               : '文章已入库，但收录看板未自动追加，请检查格式',

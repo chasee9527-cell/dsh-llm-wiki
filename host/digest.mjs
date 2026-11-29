@@ -7,9 +7,10 @@
  *
  * All `.md` writes use same-directory temp file + atomic `rename` to prevent corruption.
  */
-import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { basename, join, resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { basename } from 'node:path'
 
+import { atomicWrite, withFileLock } from './storage.mjs'
 import { computeMemoryState, readTelemetry } from './telemetry.mjs'
 import {
   assertRealPathInsideVault,
@@ -578,32 +579,39 @@ export async function getFeed({ vaultRoot, preset, paths, telemetryFile, channel
 
 /* ------------------------------------------------------------------ Write-back */
 
-async function writeAtomic(abs, content) {
-  const temp = `${abs}.${process.pid}.${Date.now()}.tmp`
-  try {
-    await writeFile(temp, content, 'utf8')
-    await rename(temp, abs)
-  } catch (error) {
-    await unlink(temp).catch(() => {})
-    throw httpError(500, `写入失败：${basename(abs)}（${describeCause(error)}）`)
+async function writeAtomic(abs, content, expected) { await atomicWrite(abs, content, { expected }) }
+
+function inlineComment(value) {
+  let quote = null
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i]
+    if (quote === '"' && char === '\\') { i++; continue }
+    if (quote === "'" && char === "'" && value[i + 1] === "'") { i++; continue }
+    if (quote && char === quote) { quote = null; continue }
+    if (!quote && (char === "'" || char === '"')) { quote = char; continue }
+    if (!quote && char === '#' && (i === 0 || /\s/.test(value[i - 1]))) return value.slice(i)
   }
+  return ''
 }
 
 export function applyDigestStatus(text, status) {
   const parsed = parseDocument(text)
-  const lines = text.split('\n')
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split(/\r?\n/)
   if (parsed.frontmatterLines) {
-    for (let i = 1; i < parsed.bodyLine; i += 1) {
-      if (/^\s*digest_status\s*:/.test(lines[i])) {
-        const indent = lines[i].match(/^\s*/)[0]
-        lines[i] = `${indent}digest_status: ${status}`
-        return lines.join('\n')
-      }
+    for (let i = 1; i < parsed.bodyLine - 1; i++) {
+      const match = lines[i].match(/^digest_status\s*:\s*(.*)$/)
+      if (!match) continue
+      const comment = inlineComment(match[1])
+      const block = /^[|>][+-]?(?:\d)?(?:\s|$)/.test(match[1])
+      lines[i] = `digest_status: ${status}${comment ? ` ${comment}` : ''}`
+      if (block) while (i + 1 < parsed.bodyLine - 1 && (/^\s/.test(lines[i + 1]) || !lines[i + 1])) lines.splice(i + 1, 1)
+      return lines.join(eol)
     }
     lines.splice(parsed.bodyLine - 1, 0, `digest_status: ${status}`)
-    return lines.join('\n')
+    return lines.join(eol)
   }
-  return ['---', `digest_status: ${status}`, '---', '', text].join('\n')
+  return ['---', `digest_status: ${status}`, '---', '', text].join(eol)
 }
 
 function replaceStatusIcon(row, icon) {
@@ -615,7 +623,9 @@ function replaceStatusIcon(row, icon) {
 
 async function syncBoard({ vaultRoot, boardRelPath, relPath, title, status }) {
   if (!boardRelPath) return { matched: false, updated: false }
-  const boardAbs = join(resolve(vaultRoot), boardRelPath)
+  const boardAbs = resolveVaultFile(vaultRoot, boardRelPath).abs
+  await assertRealPathInsideVault(vaultRoot, boardAbs, { allowMissing: true })
+  return withFileLock(boardAbs, async () => {
   let text
   try {
     text = await readFile(boardAbs, 'utf8')
@@ -623,7 +633,8 @@ async function syncBoard({ vaultRoot, boardRelPath, relPath, title, status }) {
     return { matched: false, updated: false }
   }
 
-  const lines = text.split('\n')
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split(/\r?\n/)
   const icon = DIGEST_LABELS[status]
   const pathCandidates = unique([
     relPath,
@@ -666,8 +677,9 @@ async function syncBoard({ vaultRoot, boardRelPath, relPath, title, status }) {
   }
 
   if (!changed) return { matched, updated: false }
-  await writeAtomic(boardAbs, lines.join('\n'))
+  await writeAtomic(boardAbs, lines.join(eol), text)
   return { matched, updated: true }
+  })
 }
 
 export async function updateDigestStatus({ vaultRoot, preset, paths, relPath, status } = {}) {
@@ -676,6 +688,8 @@ export async function updateDigestStatus({ vaultRoot, preset, paths, relPath, st
   }
 
   const { abs, relPath: rel } = resolveVaultFile(vaultRoot, relPath)
+  await assertRealPathInsideVault(vaultRoot, abs)
+  return withFileLock(abs, async () => {
   let text
   try {
     await assertRealPathInsideVault(vaultRoot, abs)
@@ -687,12 +701,13 @@ export async function updateDigestStatus({ vaultRoot, preset, paths, relPath, st
   }
 
   const next = applyDigestStatus(text, status)
-  if (next !== text) await writeAtomic(abs, next)
+  if (next !== text) await writeAtomic(abs, next, text)
+  const changed = next !== text
   invalidate()
 
   const index = await getIndex({ vaultRoot, preset, paths, force: true })
   const doc = index.byRelPath.get(rel)
-  const board = await syncBoard({
+  const board = index.layout?.digestBoard === rel ? { matched: false, updated: false } : await syncBoard({
     vaultRoot,
     boardRelPath: index.layout?.digestBoard,
     relPath: rel,
@@ -704,10 +719,11 @@ export async function updateDigestStatus({ vaultRoot, preset, paths, relPath, st
     ok: true,
     relPath: rel,
     status,
-    changed: next !== text,
+    changed,
     updatedBoard: board.updated,
     boardMatched: board.matched,
   }
+  })
 }
 
 export { listDocs }
